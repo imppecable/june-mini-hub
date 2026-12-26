@@ -1,0 +1,174 @@
+'use strict';
+
+require('dotenv').config();
+
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const express = require('express');
+
+const { createConfig } = require('./src/config');
+const { createAuthHelper } = require('./src/auth');
+const { createHubDb } = require('./src/db');
+const { proxyToWorker } = require('./src/proxy');
+const { createInternalRouter } = require('./src/routes/internalApi');
+const { createPublicRouter } = require('./src/routes/publicApi');
+const { createAdminRouter } = require('./src/routes/adminApi');
+
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const WEBCHAT_ASSETS_DIR = path.join(PUBLIC_DIR, 'webchat-assets');
+
+async function createHubApp(overrides = {}) {
+    const config = createConfig(overrides);
+    const log = overrides.log || console.log;
+    const auth = createAuthHelper(config);
+    const db = await createHubDb(config, { log });
+
+    const app = express();
+    if (config.trustProxy) app.set('trust proxy', 1);
+    app.disable('x-powered-by');
+
+    // Serve static June Web CSS/JS directly from Render (fast CDN edge, zero VPS hops!).
+    if (fs.existsSync(WEBCHAT_ASSETS_DIR)) {
+        app.use('/webchat-assets', express.static(WEBCHAT_ASSETS_DIR, {
+            etag: true,
+            maxAge: 0,
+            index: false,
+            setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+        }));
+    }
+
+    // Lightweight health check for Render & Uptime monitors.
+    app.get('/health', async (req, res) => {
+        const nodes = await db.listNodes();
+        const online = nodes.filter((n) => n.alive);
+        res.json({
+            ok: true,
+            role: 'coordinator',
+            dbMode: db.mode,
+            onlineNodes: online.length,
+            totalNodes: nodes.length,
+            uptimeSec: Math.floor(process.uptime()),
+        });
+    });
+
+    const sendHtml = (file) => (req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
+        res.sendFile(path.join(PUBLIC_DIR, file));
+    };
+    app.get('/', sendHtml('index.html'));
+    app.get('/login', sendHtml('login.html'));
+    app.get('/admin', sendHtml('admin.html'));
+
+    // Internal Worker Heartbeat API + Public Pairing API + Owner Admin API.
+    const internalRouter = createInternalRouter({ auth, db });
+    const publicRouter = createPublicRouter({ config, auth, db, fetchImpl: overrides.fetchImpl });
+    const adminRouter = createAdminRouter({ config, auth, db, fetchImpl: overrides.fetchImpl });
+    app.use(internalRouter);
+    app.use(publicRouter);
+    app.use(adminRouter);
+
+    // Handle June Web's built-in /api/logout right on the Hub so the Render cookie is revoked immediately.
+    app.post('/api/logout', (req, res) => {
+        auth.revokeUserCookie(req, res);
+        res.json({ ok: true });
+    });
+
+    // ─── Automatic Proxy Mode / Direct Mode June Web Dispatcher (/chat & /api/*) ───
+    app.use(async (req, res, next) => {
+        const isWebChatPath =
+            req.path === '/chat' ||
+            (req.path.startsWith('/api/') && !req.path.startsWith('/api/hub/') && !req.path.startsWith('/api/admin/'));
+        if (!isWebChatPath) return next();
+
+        const userSess = auth.readUserCookie(req);
+        if (!userSess) {
+            if (req.path.startsWith('/api/')) {
+                return res.status(401).json({ ok: false, error: 'unauthorized' });
+            }
+            return res.redirect('/login');
+        }
+
+        const node = await db.findNodeForPhone(userSess.phone);
+        if (!node || !node.internalUrl) {
+            if (req.path.startsWith('/api/')) {
+                return res.status(503).json({ ok: false, error: 'worker_unavailable' });
+            }
+            return res.redirect('/login');
+        }
+
+        // Direct Mode: if browser visits /chat on Render for a worker that has its own HTTPS domain,
+        // seamlessly hand off with a 60s signed SSO token!
+        if (req.path === '/chat' && node.directPublicUrl) {
+            const token = auth.mintDirectSsoToken(userSess.phone);
+            return res.redirect(`${node.directPublicUrl}/sso?token=${encodeURIComponent(token)}`);
+        }
+
+        // Proxy Mode: stream /chat, /api/*, media, voice notes & SSE transparently over HTTPS!
+        return proxyToWorker(req, res, {
+            targetBaseUrl: node.internalUrl,
+            tenantPhone: userSess.phone,
+            clusterSecret: config.clusterSecret,
+        });
+    });
+
+    async function close() {
+        publicRouter.destroyLimiters?.();
+        adminRouter.destroyLimiters?.();
+        await db.close();
+    }
+
+    return { app, config, auth, db, close };
+}
+
+async function startHubServer(overrides = {}) {
+    const ctx = await createHubApp(overrides);
+    const server = http.createServer(ctx.app);
+
+    await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(ctx.config.port, ctx.config.host, resolve);
+    });
+
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : ctx.config.port;
+
+    if (!overrides.silent) {
+        console.log(`\n🌐 ${ctx.config.brandName} [COORDINATOR HUB] listening on http://${ctx.config.host}:${port}`);
+        console.log(`   • Database:        ${ctx.db.mode === 'mongodb' ? `MongoDB Atlas (${ctx.config.mongoDbName})` : 'In-Memory (set MONGODB_URI!)'}`);
+        console.log(`   • Pairing Page:    http://localhost:${port}/`);
+        console.log(`   • June Web Login:  http://localhost:${port}/login`);
+        console.log(`   • Admin Dashboard: http://localhost:${port}/admin`);
+        if (ctx.config.generatedAdminPassword) {
+            console.log(`   • Generated ADMIN_PASSWORD: ${ctx.config.adminPassword} (set ADMIN_PASSWORD in Render env!)\n`);
+        } else {
+            console.log('   • Admin auth:      loaded from ADMIN_PASSWORD\n');
+        }
+    }
+
+    async function stop() {
+        await new Promise((resolve) => server.close(() => resolve()));
+        await ctx.close();
+    }
+
+    return { ...ctx, server, port, stop };
+}
+
+if (require.main === module) {
+    let instance = null;
+    startHubServer().then((s) => {
+        instance = s;
+    }).catch((err) => {
+        console.error('[hub] Fatal startup error:', err);
+        process.exit(1);
+    });
+
+    const onSig = (sig) => {
+        console.log(`\n[hub] Received ${sig} — shutting down cleanly...`);
+        Promise.resolve(instance?.stop?.()).catch(() => {}).finally(() => process.exit(0));
+    };
+    process.on('SIGINT', () => onSig('SIGINT'));
+    process.on('SIGTERM', () => onSig('SIGTERM'));
+}
+
+module.exports = { createHubApp, startHubServer };

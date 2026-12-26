@@ -1,0 +1,30 @@
+{
+  "name": "june-mini-hub",
+  "version": "1.0.0",
+  "description": "Central Control Plane & Pairing Coordinator for June Mini Web (Render + MongoDB Atlas)",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "test": "node --test test/"
+  },
+  "keywords": [
+    "whatsapp",
+    "minibot",
+    "june-web",
+    "coordinator",
+    "render",
+    "mongodb"
+  ],
+  "author": "imppecable",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "mongodb": "^6.21.0"
+  }
+}

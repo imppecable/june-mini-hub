@@ -1,0 +1,273 @@
+'use strict';
+
+const crypto = require('crypto');
+const { MongoClient } = require('mongodb');
+const { normalizePhone, isValidPhone, hashPassword, verifyPasswordHash } = require('./auth');
+
+// Persistent MongoDB Atlas store for users, worker nodes & hub settings.
+// Falls back cleanly to an identical in-memory store when MONGODB_URI is empty (for local dev & tests).
+async function createHubDb(config, { log = console.log } = {}) {
+    let client = null;
+    let mongoDb = null;
+    let mode = 'memory';
+
+    // In-memory maps (used only when MONGODB_URI is not set)
+    const memUsers = new Map();
+    const memNodes = new Map();
+    const memSettings = { _id: 'global', maintenance: false };
+
+    if (config.mongoUri) {
+        client = new MongoClient(config.mongoUri, {
+            maxPoolSize: 10,
+            serverSelectionTimeoutMS: 10000,
+        });
+        await client.connect();
+        mongoDb = client.db(config.mongoDbName);
+        await mongoDb.collection('users').createIndex({ phone: 1 }, { unique: true });
+        await mongoDb.collection('nodes').createIndex({ nodeId: 1 }, { unique: true });
+        mode = 'mongodb';
+        log(`[hub-db] Connected to MongoDB Atlas (${config.mongoDbName})`);
+    } else {
+        log('[hub-db] MONGODB_URI not set — running with in-memory store (set MONGODB_URI on Render for persistence)');
+    }
+
+    // ─── Settings ─────────────────────────────────────────────────────────────
+    async function getSettings() {
+        if (mongoDb) {
+            const doc = await mongoDb.collection('settings').findOne({ _id: 'global' });
+            return { maintenance: Boolean(doc?.maintenance) };
+        }
+        return { maintenance: Boolean(memSettings.maintenance) };
+    }
+
+    async function updateSettings(patch) {
+        const next = {};
+        if (typeof patch?.maintenance === 'boolean') next.maintenance = patch.maintenance;
+        if (mongoDb) {
+            await mongoDb.collection('settings').updateOne(
+                { _id: 'global' },
+                { $set: { ...next, updatedAt: Date.now() } },
+                { upsert: true }
+            );
+            return getSettings();
+        }
+        Object.assign(memSettings, next);
+        return getSettings();
+    }
+
+    // ─── Users ────────────────────────────────────────────────────────────────
+    async function getUser(rawPhone) {
+        const phone = normalizePhone(rawPhone);
+        if (!isValidPhone(phone)) return null;
+        if (mongoDb) return mongoDb.collection('users').findOne({ phone });
+        return memUsers.get(phone) || null;
+    }
+
+    async function upsertUser({ phone: rawPhone, password, nodeId }) {
+        const phone = normalizePhone(rawPhone);
+        if (!isValidPhone(phone)) throw new Error('Invalid phone number');
+        const existing = await getUser(phone);
+        const now = Date.now();
+
+        let passwordHash = existing?.passwordHash || '';
+        let passwordSalt = existing?.passwordSalt || '';
+        let generatedPassword = null;
+
+        if (password && String(password).trim().length >= 4) {
+            const h = hashPassword(String(password).trim());
+            passwordHash = h.hash;
+            passwordSalt = h.salt;
+        } else if (!passwordHash) {
+            generatedPassword = crypto.randomBytes(5).toString('hex');
+            const h = hashPassword(generatedPassword);
+            passwordHash = h.hash;
+            passwordSalt = h.salt;
+        }
+
+        const doc = {
+            phone,
+            passwordHash,
+            passwordSalt,
+            nodeId: nodeId || existing?.nodeId || '',
+            createdAt: existing?.createdAt || now,
+            updatedAt: now,
+            lastLoginAt: existing?.lastLoginAt || now,
+        };
+
+        if (mongoDb) {
+            await mongoDb.collection('users').updateOne(
+                { phone },
+                { $set: doc },
+                { upsert: true }
+            );
+        } else {
+            memUsers.set(phone, doc);
+        }
+        return { user: doc, generatedPassword };
+    }
+
+    async function verifyUserLogin(rawPhone, password) {
+        const user = await getUser(rawPhone);
+        if (!user) return null;
+        if (!verifyPasswordHash(password, user.passwordSalt, user.passwordHash)) return null;
+        const now = Date.now();
+        if (mongoDb) {
+            await mongoDb.collection('users').updateOne({ phone: user.phone }, { $set: { lastLoginAt: now } });
+        } else {
+            user.lastLoginAt = now;
+        }
+        return user;
+    }
+
+    async function assignUserNode(rawPhone, nodeId) {
+        const phone = normalizePhone(rawPhone);
+        if (!isValidPhone(phone) || !nodeId) return;
+        const now = Date.now();
+        if (mongoDb) {
+            await mongoDb.collection('users').updateOne(
+                { phone },
+                { $set: { nodeId, updatedAt: now } }
+            );
+        } else {
+            const u = memUsers.get(phone);
+            if (u) { u.nodeId = nodeId; u.updatedAt = now; }
+        }
+    }
+
+    async function deleteUser(rawPhone) {
+        const phone = normalizePhone(rawPhone);
+        if (!phone) return false;
+        if (mongoDb) {
+            const r = await mongoDb.collection('users').deleteOne({ phone });
+            return r.deletedCount > 0;
+        }
+        return memUsers.delete(phone);
+    }
+
+    async function countUsers() {
+        if (mongoDb) return mongoDb.collection('users').countDocuments();
+        return memUsers.size;
+    }
+
+    // ─── Worker Nodes ─────────────────────────────────────────────────────────
+    async function recordHeartbeat(payload) {
+        const nodeId = String(payload?.nodeId || '').trim();
+        if (!nodeId) throw new Error('nodeId is required');
+        const now = Date.now();
+        const maxSessions = Math.max(1, Number(payload.maxSessions) || 100);
+        const activeSessions = Math.max(0, Number(payload.activeSessions) || 0);
+        const connectedSessions = Math.max(0, Number(payload.connectedSessions) || 0);
+        const doc = {
+            nodeId,
+            internalUrl: String(payload.internalUrl || '').trim().replace(/\/+$/, ''),
+            directPublicUrl: String(payload.directPublicUrl || '').trim().replace(/\/+$/, ''),
+            maxSessions,
+            activeSessions,
+            connectedSessions,
+            maintenance: Boolean(payload.maintenance),
+            memMB: Math.max(0, Number(payload.memMB) || 0),
+            heapUsedMB: Math.max(0, Number(payload.heapUsedMB) || 0),
+            uptimeSec: Math.max(0, Number(payload.uptimeSec) || 0),
+            phones: Array.isArray(payload.phones) ? payload.phones.map(normalizePhone).filter(isValidPhone) : [],
+            sessions: Array.isArray(payload.sessions) ? payload.sessions.slice(0, 500) : [],
+            lastHeartbeatAt: now,
+        };
+
+        if (mongoDb) {
+            await mongoDb.collection('nodes').updateOne({ nodeId }, { $set: doc }, { upsert: true });
+        } else {
+            memNodes.set(nodeId, doc);
+        }
+
+        // Reconcile node ownership for any phones already registered in users collection.
+        for (const p of doc.phones) {
+            await assignUserNode(p, nodeId);
+        }
+        return doc;
+    }
+
+    function enrichNode(doc) {
+        if (!doc) return null;
+        const alive = Date.now() - Number(doc.lastHeartbeatAt || 0) <= config.nodeStaleMs;
+        const freeSlots = Math.max(0, (Number(doc.maxSessions) || 0) - (Number(doc.activeSessions) || 0));
+        return {
+            ...doc,
+            alive,
+            freeSlots,
+            routingMode: doc.directPublicUrl ? 'direct' : 'proxy',
+        };
+    }
+
+    async function getNode(nodeId) {
+        if (!nodeId) return null;
+        const doc = mongoDb
+            ? await mongoDb.collection('nodes').findOne({ nodeId: String(nodeId) })
+            : memNodes.get(String(nodeId));
+        return enrichNode(doc);
+    }
+
+    async function listNodes() {
+        const docs = mongoDb
+            ? await mongoDb.collection('nodes').find({}).sort({ nodeId: 1 }).toArray()
+            : Array.from(memNodes.values()).sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+        return docs.map(enrichNode);
+    }
+
+    async function deleteNode(nodeId) {
+        if (!nodeId) return false;
+        if (mongoDb) {
+            const r = await mongoDb.collection('nodes').deleteOne({ nodeId: String(nodeId) });
+            return r.deletedCount > 0;
+        }
+        return memNodes.delete(String(nodeId));
+    }
+
+    async function findNodeForPhone(rawPhone) {
+        const phone = normalizePhone(rawPhone);
+        if (!isValidPhone(phone)) return null;
+        const user = await getUser(phone);
+        if (user?.nodeId) {
+            const byUser = await getNode(user.nodeId);
+            if (byUser) return byUser;
+        }
+        const nodes = await listNodes();
+        return nodes.find((n) => Array.isArray(n.phones) && n.phones.includes(phone)) || null;
+    }
+
+    async function pickBestNode() {
+        const nodes = await listNodes();
+        const eligible = nodes
+            .filter((n) => n.alive && !n.maintenance && n.internalUrl && n.freeSlots > 0)
+            .sort((a, b) => b.freeSlots - a.freeSlots);
+        return eligible[0] || null;
+    }
+
+    async function close() {
+        if (client) {
+            try { await client.close(); } catch (_) {}
+            client = null;
+            mongoDb = null;
+        }
+    }
+
+    return {
+        mode,
+        getSettings,
+        updateSettings,
+        getUser,
+        upsertUser,
+        verifyUserLogin,
+        assignUserNode,
+        deleteUser,
+        countUsers,
+        recordHeartbeat,
+        getNode,
+        listNodes,
+        deleteNode,
+        findNodeForPhone,
+        pickBestNode,
+        close,
+    };
+}
+
+module.exports = { createHubDb };

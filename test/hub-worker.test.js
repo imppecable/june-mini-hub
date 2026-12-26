@@ -1,0 +1,369 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+
+const { startHubServer } = require('../index');
+const WORKER_INDEX = path.resolve(__dirname, '../../june-mini-web/index.js');
+const HAS_SIBLING_WORKER = fs.existsSync(WORKER_INDEX);
+const { startServer: startWorkerServer } = HAS_SIBLING_WORKER ? require(WORKER_INDEX) : { startServer: null };
+
+function createMockSocketFactory() {
+    const sockets = new Map();
+    const factory = async ({ phone, authDir }) => {
+        fs.mkdirSync(authDir, { recursive: true });
+        const ev = new EventEmitter();
+        const ws = new EventEmitter();
+        const sock = {
+            ev,
+            ws,
+            user: null,
+            authState: { creds: { registered: false } },
+            async requestPairingCode(num) { return `JN99WK${String(num).slice(-2)}`; },
+            async sendMessage(jid, content) {
+                return {
+                    key: { id: `S_${Date.now()}`, remoteJid: jid, fromMe: true },
+                    message: { conversation: content.text || '' },
+                    messageTimestamp: Math.floor(Date.now() / 1000),
+                };
+            },
+            async readMessages() {},
+            async groupFetchAllParticipating() { return {}; },
+            async fetchBlocklist() { return []; },
+            end() { sock.ended = true; },
+        };
+        const saveCreds = async () => {
+            fs.writeFileSync(path.join(authDir, 'creds.json'), JSON.stringify({ registered: true, phone }));
+        };
+        sockets.set(phone, sock);
+        return { sock, state: sock.authState, saveCreds };
+    };
+    return { factory, sockets };
+}
+
+function mergeCookies(res, prev = '') {
+    const jar = new Map();
+    for (const part of String(prev || '').split(';')) {
+        const i = part.indexOf('=');
+        if (i > 0) jar.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
+    }
+    for (const sc of (res.headers.getSetCookie ? res.headers.getSetCookie() : [])) {
+        const first = sc.split(';')[0];
+        const i = first.indexOf('=');
+        if (i <= 0) continue;
+        const k = first.slice(0, i).trim();
+        const v = first.slice(i + 1).trim();
+        if (!v || /Max-Age=0/i.test(sc)) jar.delete(k);
+        else jar.set(k, v);
+    }
+    return Array.from(jar.entries()).map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
+async function req(base, urlPath, { method = 'GET', body, cookie = '', headers = {} } = {}) {
+    const res = await fetch(`${base}${urlPath}`, {
+        method,
+        redirect: 'manual',
+        headers: {
+            ...(body != null ? { 'Content-Type': 'application/json' } : {}),
+            ...(cookie ? { Cookie: cookie } : {}),
+            ...headers,
+        },
+        body: body != null ? JSON.stringify(body) : undefined,
+    });
+    const nextCookie = mergeCookies(res, cookie);
+    let json = null;
+    const ct = res.headers.get('content-type') || '';
+    const text = await res.text();
+    if (ct.includes('application/json')) {
+        try { json = JSON.parse(text); } catch (_) {}
+    }
+    return { status: res.status, headers: res.headers, json, text, cookie: nextCookie };
+}
+
+test('Standalone Hub: Health, Heartbeat Secret Auth, Admin Login & Maintenance Mode', async () => {
+    const hub = await startHubServer({
+        port: 0,
+        host: '127.0.0.1',
+        clusterSecret: 'unit-secret-123',
+        adminPassword: 'unit-admin-password',
+        silent: true,
+    });
+    const base = `http://127.0.0.1:${hub.port}`;
+    try {
+        const h = await req(base, '/health');
+        assert.equal(h.status, 200);
+        assert.equal(h.json.role, 'coordinator');
+
+        // Heartbeat without secret rejected (403)
+        const badHb = await req(base, '/internal/heartbeat', {
+            method: 'POST',
+            body: { nodeId: 'Rogue-1', internalUrl: 'http://127.0.0.1:9999' },
+        });
+        assert.equal(badHb.status, 403);
+
+        // Heartbeat with valid secret registers node
+        const goodHb = await req(base, '/internal/heartbeat', {
+            method: 'POST',
+            headers: { 'x-cluster-secret': 'unit-secret-123' },
+            body: { nodeId: 'Panel-1', internalUrl: 'http://127.0.0.1:9999', maxSessions: 30, activeSessions: 2 },
+        });
+        assert.equal(goodHb.status, 200);
+
+        const st = await req(base, '/api/hub/status');
+        assert.equal(st.json.onlineNodes, 1);
+        assert.equal(st.json.totalCapacity, 30);
+        assert.equal(st.json.freeSlots, 28);
+    } finally {
+        await hub.stop();
+    }
+});
+
+test('End-to-End Hub <-> Workers: Heartbeat registration, Proxy Mode, Direct Mode SSO, Isolation, Rate Limit, Admin & Lockdown', { skip: !HAS_SIBLING_WORKER }, async () => {
+    const SECRET = 'shared-cluster-secret-2026-test';
+    const dirW1 = fs.mkdtempSync(path.join(os.tmpdir(), 'june-w1-proxy-'));
+    const dirW2 = fs.mkdtempSync(path.join(os.tmpdir(), 'june-w2-direct-'));
+    const mockW1 = createMockSocketFactory();
+    const mockW2 = createMockSocketFactory();
+
+    // 1. Boot Render Coordinator Hub
+    const hub = await startHubServer({
+        port: 0,
+        host: '127.0.0.1',
+        clusterSecret: SECRET,
+        adminPassword: 'hub-admin-password',
+        pairRateIpMax: 3,
+        pairRateIpWindowSec: 60,
+        silent: true,
+    });
+    const hubUrl = `http://127.0.0.1:${hub.port}`;
+
+    // 2. Boot Worker 1 in PROXY MODE (no directPublicUrl — like raw http://IP:PORT panel!)
+    const w1 = await startWorkerServer({
+        port: 0,
+        host: '127.0.0.1',
+        nodeId: 'Node-Proxy-1',
+        dataDir: dirW1,
+        maxSessions: 20,
+        coordinatorUrl: hubUrl,
+        clusterSecret: SECRET,
+        socketFactory: mockW1.factory,
+        startHeartbeat: false,
+        bootSaved: false,
+        silent: true,
+    });
+    const w1Url = `http://127.0.0.1:${w1.port}`;
+    w1.config.internalUrl = w1Url;
+    assert.equal(await w1.workerAgent.sendHeartbeat(), true, 'Worker 1 registered with Hub');
+
+    // 3. Boot Worker 2 in DIRECT MODE (directPublicUrl set — like VPS with custom HTTPS domain!)
+    const w2 = await startWorkerServer({
+        port: 0,
+        host: '127.0.0.1',
+        nodeId: 'Node-Direct-2',
+        dataDir: dirW2,
+        maxSessions: 50,
+        coordinatorUrl: hubUrl,
+        clusterSecret: SECRET,
+        socketFactory: mockW2.factory,
+        startHeartbeat: false,
+        bootSaved: false,
+        silent: true,
+    });
+    const w2Url = `http://127.0.0.1:${w2.port}`;
+    w2.config.internalUrl = w2Url;
+    w2.config.directPublicUrl = w2Url;
+    assert.equal(await w2.workerAgent.sendHeartbeat(), true, 'Worker 2 registered with Hub');
+
+    try {
+        // Worker lockdown check: raw direct /api/hub/pair on Worker 1 is blocked (403)
+        const locked = await req(w1Url, '/api/hub/pair', {
+            method: 'POST',
+            body: { phone: '2348011112222' },
+        });
+        assert.equal(locked.status, 403, 'worker rejects raw uncoordinated pairing');
+
+        // Hub status aggregates BOTH online workers (20 + 50 = 70 capacity)
+        const st = await req(hubUrl, '/api/hub/status');
+        assert.equal(st.status, 200);
+        assert.equal(st.json.onlineNodes, 2);
+        assert.equal(st.json.totalCapacity, 70);
+
+        // ─── DIRECT MODE FLOW (User D routes to Node-Direct-2 because 50 > 20 free slots!) ───
+        const pairD = await req(hubUrl, '/api/hub/pair', {
+            method: 'POST',
+            headers: { 'x-forwarded-for': '198.51.100.1' },
+            body: { phone: '2348022223333', password: 'direct-user-pwd' },
+        });
+        assert.equal(pairD.status, 200);
+        assert.equal(pairD.json.nodeId, 'Node-Direct-2');
+        assert.equal(pairD.json.routingMode, 'direct');
+        assert.equal(pairD.json.webUrl, '/api/hub/open');
+
+        // Connect User D on Worker 2 & inject a private message
+        const sockD = mockW2.sockets.get('2348022223333');
+        sockD.user = { id: '2348022223333:1@s.whatsapp.net', name: 'Direct User' };
+        sockD.authState.creds.registered = true;
+        sockD.ev.emit('connection.update', { connection: 'open' });
+        sockD.ev.emit('messages.upsert', {
+            messages: [{
+                key: { id: 'DM_D_1', remoteJid: '2348090001001@s.whatsapp.net', fromMe: false },
+                message: { conversation: 'Hello Direct Mode!' },
+                messageTimestamp: Math.floor(Date.now() / 1000),
+                pushName: 'Direct Friend',
+            }],
+        });
+
+        // Login on Render Hub returns Direct Mode /sso?token=... URL straight to Worker 2!
+        const loginD = await req(hubUrl, '/api/hub/login', {
+            method: 'POST',
+            body: { phone: '2348022223333', password: 'direct-user-pwd' },
+        });
+        assert.equal(loginD.status, 200);
+        assert.ok(loginD.json.webUrl.startsWith(`${w2Url}/sso?token=`), 'Direct Mode mints signed SSO handoff URL');
+
+        // Browser follows /sso?token=... on Worker 2 -> gets Worker 2 HttpOnly cookie -> reads /api/chats directly!
+        const ssoPath = new URL(loginD.json.webUrl).pathname + new URL(loginD.json.webUrl).search;
+        const ssoRes = await req(w2Url, ssoPath);
+        assert.equal(ssoRes.status, 302);
+        assert.equal(ssoRes.headers.get('location'), '/chat');
+        assert.ok(ssoRes.cookie.includes('june_mini_session='), 'Worker 2 issued local HttpOnly cookie via SSO');
+
+        const directChats = await req(w2Url, '/api/chats', { cookie: ssoRes.cookie });
+        assert.equal(directChats.status, 200);
+        assert.ok(directChats.json.chats.some((c) => c.jid === '2348090001001@s.whatsapp.net'));
+
+        // ─── PROXY MODE FLOW (Put Node-Direct-2 in maintenance so User P routes to Node-Proxy-1!) ───
+        w2.config.maintenance = true;
+        await w2.workerAgent.sendHeartbeat();
+
+        const pairP = await req(hubUrl, '/api/hub/pair', {
+            method: 'POST',
+            headers: { 'x-forwarded-for': '198.51.100.2' },
+            body: { phone: '2348033334444', password: 'proxy-user-pwd' },
+        });
+        assert.equal(pairP.status, 200);
+        assert.equal(pairP.json.nodeId, 'Node-Proxy-1');
+        assert.equal(pairP.json.routingMode, 'proxy');
+        assert.equal(pairP.json.webUrl, '/chat');
+        const hubCookieP = pairP.cookie;
+
+        // Connect User P on Worker 1 & inject a private message
+        const sockP = mockW1.sockets.get('2348033334444');
+        sockP.user = { id: '2348033334444:1@s.whatsapp.net', name: 'Proxy User' };
+        sockP.authState.creds.registered = true;
+        sockP.ev.emit('connection.update', { connection: 'open' });
+        sockP.ev.emit('messages.upsert', {
+            messages: [{
+                key: { id: 'DM_P_1', remoteJid: '2348090002002@s.whatsapp.net', fromMe: false },
+                message: { conversation: 'Hello Proxy Mode via Render!' },
+                messageTimestamp: Math.floor(Date.now() / 1000),
+                pushName: 'Proxy Friend',
+            }],
+        });
+
+        // Browser opens /chat and /api/chats ON THE HUB (Render) -> Hub transparently proxies to Worker 1!
+        const proxiedChatPage = await req(hubUrl, '/chat', { cookie: hubCookieP });
+        assert.equal(proxiedChatPage.status, 200);
+        assert.ok(proxiedChatPage.text.includes('/webchat-assets/'), 'proxied June Web HTML served through Hub');
+
+        const proxiedChats = await req(hubUrl, '/api/chats', { cookie: hubCookieP });
+        assert.equal(proxiedChats.status, 200);
+        assert.ok(proxiedChats.json.chats.some((c) => c.jid === '2348090002002@s.whatsapp.net'));
+        // Strict tenant isolation: Proxy User NEVER sees Direct User's chat!
+        assert.equal(proxiedChats.json.chats.some((c) => c.jid === '2348090001001@s.whatsapp.net'), false);
+
+        // Send a message (POST /api/send JSON body) through Render Proxy Mode -> Worker 1!
+        const proxiedSend = await req(hubUrl, '/api/send', {
+            method: 'POST',
+            cookie: hubCookieP,
+            body: { jid: '2348090002002@s.whatsapp.net', text: 'Sent right through Render HTTPS Proxy!' },
+        });
+        assert.equal(proxiedSend.status, 200, 'POST JSON body streams cleanly through Hub reverse proxy');
+        assert.equal(proxiedSend.json.ok, true);
+
+        // Verify live SSE (/api/events) streams cleanly through Render Proxy Mode!
+        const sseAbort = new AbortController();
+        const sseRes = await fetch(`${hubUrl}/api/events`, {
+            headers: { Cookie: hubCookieP },
+            signal: sseAbort.signal,
+        });
+        assert.equal(sseRes.status, 200);
+        assert.ok((sseRes.headers.get('content-type') || '').includes('text/event-stream'));
+        const reader = sseRes.body.getReader();
+        const firstChunk = await reader.read();
+        const sseText = Buffer.from(firstChunk.value || []).toString('utf8');
+        assert.ok(sseText.includes('event:') || sseText.includes('data:') || sseText.includes(':'), 'SSE stream yields data');
+        sseAbort.abort();
+        reader.cancel().catch(() => {});
+
+        // Logout on Hub revokes Proxy User's cookie immediately
+        const outP = await req(hubUrl, '/api/logout', { method: 'POST', cookie: hubCookieP });
+        assert.equal(outP.status, 200);
+        const afterOutP = await req(hubUrl, '/api/chats', { cookie: hubCookieP });
+        assert.equal(afterOutP.status, 401);
+
+        // ─── IP RATE LIMITING (pairRateIpMax = 3) ───
+        for (let i = 1; i <= 3; i++) {
+            await req(hubUrl, '/api/hub/pair', {
+                method: 'POST',
+                headers: { 'x-forwarded-for': '198.51.100.77' },
+                body: { phone: `234807777000${i}` },
+            });
+        }
+        const rateLimited = await req(hubUrl, '/api/hub/pair', {
+            method: 'POST',
+            headers: { 'x-forwarded-for': '198.51.100.77' },
+            body: { phone: '2348077770009' },
+        });
+        assert.equal(rateLimited.status, 429);
+
+        // ─── ADMIN CONTROL PLANE ON RENDER HUB ───
+        const adminLogin = await req(hubUrl, '/api/admin/login', {
+            method: 'POST',
+            body: { password: 'hub-admin-password' },
+        });
+        assert.equal(adminLogin.status, 200);
+        const adminCookie = adminLogin.cookie;
+
+        await w1.workerAgent.sendHeartbeat();
+        await w2.workerAgent.sendHeartbeat();
+
+        const adminStats = await req(hubUrl, '/api/admin/stats', { cookie: adminCookie });
+        assert.equal(adminStats.status, 200);
+        assert.equal(adminStats.json.nodes.length, 2);
+        assert.ok(adminStats.json.sessions.some((s) => s.phone === '2348033334444' && s.nodeId === 'Node-Proxy-1'));
+        assert.ok(adminStats.json.sessions.some((s) => s.phone === '2348022223333' && s.nodeId === 'Node-Direct-2'));
+
+        // Admin remotely disconnects User P on Worker 1 via Hub!
+        const remDel = await req(hubUrl, '/api/admin/sessions/2348033334444?wipeUser=1', {
+            method: 'DELETE',
+            cookie: adminCookie,
+        });
+        assert.equal(remDel.status, 200);
+        assert.equal(remDel.json.workerDeleted, true);
+        assert.equal(w1.sessionManager.getSession('2348033334444'), null, 'session removed on remote Worker 1');
+
+        // Global Maintenance Mode blocks new pairings
+        await req(hubUrl, '/api/admin/settings', {
+            method: 'POST',
+            cookie: adminCookie,
+            body: { maintenance: true },
+        });
+        const maintRes = await req(hubUrl, '/api/hub/pair', {
+            method: 'POST',
+            headers: { 'x-forwarded-for': '198.51.100.88' },
+            body: { phone: '2348088889999' },
+        });
+        assert.equal(maintRes.status, 503);
+    } finally {
+        await w1.stop();
+        await w2.stop();
+        await hub.stop();
+        fs.rmSync(dirW1, { recursive: true, force: true });
+        fs.rmSync(dirW2, { recursive: true, force: true });
+    }
+});

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>June Mini Hub — Admin Control Plane</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #08101a; --card: #101c2b; --border: #203349;
+  --text: #eef6ff; --sub: #94adc7; --accent: #00a884; --sky: #38bdf8; --danger: #f87171;
+}
+body {
+  min-height: 100vh;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  background: var(--bg); color: var(--text); padding: 20px 14px 48px;
+}
+.wrap { max-width: 1020px; margin: 0 auto; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.head h1 { font-size: 1.35rem; font-weight: 800; }
+.btn { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 10px; padding: 9px 14px; font-size: 0.84rem; font-weight: 700; cursor: pointer; text-decoration: none; }
+.btn.primary { background: var(--accent); border-color: transparent; color: #fff; }
+.btn.danger { background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+.login-box { max-width: 380px; margin: 80px auto; }
+.login-box input { width: 100%; background: #0a1420; border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; color: var(--text); font-size: 0.92rem; margin: 10px 0 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpi { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+.kpi-val { font-size: 1.4rem; font-weight: 800; }
+.kpi-lbl { font-size: 0.74rem; color: var(--sub); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+th { color: var(--sub); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.73rem; font-weight: 700; }
+.badge.online, .badge.connected { background: rgba(0, 168, 132, 0.2); color: #6ee7b7; }
+.badge.offline, .badge.disconnected { background: rgba(248, 113, 113, 0.18); color: #fecaca; }
+.badge.proxy { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+.badge.direct { background: rgba(167, 139, 250, 0.2); color: #ddd6fe; }
+.badge.pairing, .badge.connecting { background: rgba(251, 191, 36, 0.18); color: #fde68a; }
+.err { color: var(--danger); font-size: 0.84rem; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card login-box" id="loginCard">
+    <h1 style="font-size:1.3rem;margin-bottom:6px">Hub Admin Login</h1>
+    <p style="color:var(--sub);font-size:0.86rem">Enter ADMIN_PASSWORD to manage all worker nodes & WhatsApp sessions.</p>
+    <form id="adminLoginForm">
+      <input id="adminPwd" type="password" placeholder="Admin password" required>
+      <button class="btn primary" style="width:100%" type="submit">Unlock Control Plane</button>
+      <div class="err" id="loginErr"></div>
+    </form>
+  </div>
+
+  <div id="dashView" style="display:none">
+    <div class="head">
+      <h1>June Mini Hub · Control Plane</h1>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn" href="/">Pairing Page</a>
+        <button class="btn" id="refreshBtn" type="button">Refresh</button>
+        <button class="btn danger" id="logoutBtn" type="button">Sign Out</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="kpi"><div class="kpi-val" id="kBots">--</div><div class="kpi-lbl">Connected / Active</div></div>
+      <div class="kpi"><div class="kpi-val" id="kNodes">--</div><div class="kpi-lbl">Online Nodes</div></div>
+      <div class="kpi"><div class="kpi-val" id="kUsers">--</div><div class="kpi-lbl">Registered Users</div></div>
+      <div class="kpi"><div class="kpi-val" id="kDb">--</div><div class="kpi-lbl">Hub DB · RAM</div></div>
+    </div>
+
+    <div class="card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+      <label><input type="checkbox" id="maintChk"> <strong>Global Maintenance Mode</strong> (blocks new pairing across all nodes)</label>
+      <button class="btn primary" id="saveMaintBtn" type="button">Save Global Setting</button>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:1rem;margin-bottom:12px">Worker Nodes (<span id="nodeCount">0</span>)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Node ID</th><th>Status</th><th>Routing</th><th>Sessions</th><th>RAM</th><th>Uptime</th><th>Action</th></tr>
+          </thead>
+          <tbody id="nodeRows"><tr><td colspan="7" style="color:var(--sub)">No worker nodes registered yet.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:1rem;margin-bottom:12px">All Active Sessions (<span id="sessCount">0</span>)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Phone</th><th>Name</th><th>Node</th><th>Status</th><th>Action</th></tr>
+          </thead>
+          <tbody id="sessRows"><tr><td colspan="5" style="color:var(--sub)">No active sessions.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function fmtSec(s) {
+  const h = Math.floor((s || 0) / 3600);
+  const m = Math.floor(((s || 0) % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m ${(s || 0) % 60}s`;
+}
+function esc(v) { return String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+
+async function loadStats() {
+  const r = await fetch('/api/admin/stats', { cache: 'no-store' });
+  if (r.status === 401) {
+    $('loginCard').style.display = '';
+    $('dashView').style.display = 'none';
+    return;
+  }
+  const d = await r.json();
+  if (!d.ok) return;
+  $('loginCard').style.display = 'none';
+  $('dashView').style.display = '';
+
+  const t = d.totals || {};
+  const h = d.hub || {};
+  $('kBots').textContent = `${t.connectedSessions || 0} / ${t.activeSessions || 0} (cap ${t.totalCapacity || 0})`;
+  $('kNodes').textContent = `${t.onlineNodes || 0} / ${t.totalNodes || 0}`;
+  $('kUsers').textContent = String(h.registeredUsers || 0);
+  $('kDb').textContent = `${(d.dbMode || 'mem').toUpperCase()} · ${h.rssMB || 0} MB`;
+  $('maintChk').checked = Boolean(d.maintenance);
+
+  const nodes = d.nodes || [];
+  $('nodeCount').textContent = String(nodes.length);
+  const nt = $('nodeRows');
+  if (!nodes.length) {
+    nt.innerHTML = '<tr><td colspan="7" style="color:var(--sub)">No worker nodes have sent a heartbeat yet.</td></tr>';
+  } else {
+    nt.innerHTML = '';
+    for (const n of nodes) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${esc(n.nodeId)}</strong><br><span style="font-size:0.74rem;color:var(--sub)">${esc(n.directPublicUrl || n.internalUrl)}</span></td>
+        <td><span class="badge ${n.alive ? 'online' : 'offline'}">${n.alive ? 'online' : 'offline'}</span></td>
+        <td><span class="badge ${n.routingMode}">${n.routingMode.toUpperCase()}</span></td>
+        <td>${n.activeSessions} / ${n.maxSessions}</td>
+        <td>${n.memMB || 0} MB</td>
+        <td>${fmtSec(n.uptimeSec)}</td>
+        <td><button class="btn danger" data-rmnode="${esc(n.nodeId)}" type="button">Remove</button></td>
+      `;
+      nt.appendChild(tr);
+    }
+    nt.querySelectorAll('[data-rmnode]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!confirm(`Remove node ${b.dataset.rmnode} from registry?`)) return;
+        await fetch(`/api/admin/nodes/${encodeURIComponent(b.dataset.rmnode)}`, { method: 'DELETE' });
+        loadStats();
+      });
+    });
+  }
+
+  const sessions = d.sessions || [];
+  $('sessCount').textContent = String(sessions.length);
+  const st = $('sessRows');
+  if (!sessions.length) {
+    st.innerHTML = '<tr><td colspan="5" style="color:var(--sub)">No active WhatsApp sessions across nodes.</td></tr>';
+  } else {
+    st.innerHTML = '';
+    for (const s of sessions) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><code>${esc(s.phone)}</code></td>
+        <td>${esc(s.name || '—')}</td>
+        <td><span class="badge proxy">${esc(s.nodeId)}</span></td>
+        <td><span class="badge ${esc(s.state)}">${esc(s.state)}</span></td>
+        <td><button class="btn danger" data-delsess="${esc(s.phone)}" type="button">Disconnect</button></td>
+      `;
+      st.appendChild(tr);
+    }
+    st.querySelectorAll('[data-delsess]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!confirm(`Disconnect and wipe WhatsApp session for ${b.dataset.delsess}?`)) return;
+        await fetch(`/api/admin/sessions/${encodeURIComponent(b.dataset.delsess)}?wipeUser=1`, { method: 'DELETE' });
+        loadStats();
+      });
+    });
+  }
+}
+
+$('adminLoginForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  $('loginErr').textContent = '';
+  const r = await fetch('/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: $('adminPwd').value }),
+  });
+  const d = await r.json();
+  if (!r.ok || !d.ok) { $('loginErr').textContent = d.error || 'Login failed'; return; }
+  $('adminPwd').value = '';
+  loadStats();
+});
+
+$('saveMaintBtn').addEventListener('click', async () => {
+  await fetch('/api/admin/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ maintenance: $('maintChk').checked }),
+  });
+  loadStats();
+});
+$('refreshBtn').addEventListener('click', loadStats);
+$('logoutBtn').addEventListener('click', async () => {
+  await fetch('/api/admin/logout', { method: 'POST' });
+  loadStats();
+});
+
+loadStats();
+setInterval(() => { if ($('dashView').style.display !== 'none') loadStats(); }, 15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+'use strict';
+
+const crypto = require('crypto');
+
+function boolEnv(name, fallback = false) {
+    const raw = process.env[name];
+    if (raw == null || raw === '') return fallback;
+    return /^(1|true|yes|on)$/i.test(String(raw).trim());
+}
+
+function numEnv(name, fallback, min = 0) {
+    const n = Number(process.env[name]);
+    if (!Number.isFinite(n) || n < min) return fallback;
+    return Math.floor(n);
+}
+
+function createConfig(overrides = {}) {
+    const cookieSecret = overrides.cookieSecret || process.env.COOKIE_SECRET || crypto.randomBytes(32).toString('hex');
+    const clusterSecret = overrides.clusterSecret ?? (process.env.CLUSTER_SECRET || '');
+    let adminPassword = overrides.adminPassword || process.env.ADMIN_PASSWORD || '';
+    let generatedAdminPassword = false;
+    if (!adminPassword) {
+        adminPassword = crypto.randomBytes(8).toString('hex');
+        generatedAdminPassword = true;
+    }
+
+    return {
+        port: overrides.port ?? numEnv('PORT', 3000, 0),
+        host: overrides.host || process.env.HOST || '0.0.0.0',
+        brandName: overrides.brandName || process.env.BRAND_NAME || 'June Mini Web',
+        whatsappChannelUrl: String(overrides.whatsappChannelUrl ?? (process.env.WHATSAPP_CHANNEL_URL || '')).trim(),
+        trustProxy: overrides.trustProxy ?? boolEnv('TRUST_PROXY', true),
+
+        mongoUri: String(overrides.mongoUri ?? (process.env.MONGODB_URI || '')).trim(),
+        mongoDbName: String(overrides.mongoDbName || process.env.MONGODB_DB_NAME || 'june_mini_hub').trim(),
+
+        clusterSecret,
+        cookieSecret,
+        adminPassword,
+        generatedAdminPassword,
+
+        pairRateIpMax: overrides.pairRateIpMax ?? numEnv('PAIR_RATE_IP_MAX', 5, 1),
+        pairRateIpWindowMs: (overrides.pairRateIpWindowSec ?? numEnv('PAIR_RATE_IP_WINDOW_SEC', 600, 10)) * 1000,
+        pairRatePhoneMax: overrides.pairRatePhoneMax ?? numEnv('PAIR_RATE_PHONE_MAX', 3, 1),
+        pairRatePhoneWindowMs: (overrides.pairRatePhoneWindowSec ?? numEnv('PAIR_RATE_PHONE_WINDOW_SEC', 600, 10)) * 1000,
+        loginRateIpMax: overrides.loginRateIpMax ?? numEnv('LOGIN_RATE_IP_MAX', 15, 1),
+        loginRateIpWindowMs: (overrides.loginRateIpWindowSec ?? numEnv('LOGIN_RATE_IP_WINDOW_SEC', 300, 10)) * 1000,
+
+        nodeStaleMs: (overrides.nodeStaleSec ?? numEnv('NODE_STALE_SEC', 95, 10)) * 1000,
+    };
+}
+
+module.exports = { createConfig };
