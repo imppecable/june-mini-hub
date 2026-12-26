@@ -14,7 +14,7 @@ async function createHubDb(config, { log = console.log } = {}) {
     // In-memory maps (used only when MONGODB_URI is not set)
     const memUsers = new Map();
     const memNodes = new Map();
-    const memSettings = { _id: 'global', maintenance: false };
+    const memSettings = { _id: 'global', maintenance: false, autoUpdate: false };
 
     if (config.mongoUri) {
         client = new MongoClient(config.mongoUri, {
@@ -35,14 +35,21 @@ async function createHubDb(config, { log = console.log } = {}) {
     async function getSettings() {
         if (mongoDb) {
             const doc = await mongoDb.collection('settings').findOne({ _id: 'global' });
-            return { maintenance: Boolean(doc?.maintenance) };
+            return {
+                maintenance: Boolean(doc?.maintenance),
+                autoUpdate: Boolean(doc?.autoUpdate),
+            };
         }
-        return { maintenance: Boolean(memSettings.maintenance) };
+        return {
+            maintenance: Boolean(memSettings.maintenance),
+            autoUpdate: Boolean(memSettings.autoUpdate),
+        };
     }
 
     async function updateSettings(patch) {
         const next = {};
         if (typeof patch?.maintenance === 'boolean') next.maintenance = patch.maintenance;
+        if (typeof patch?.autoUpdate === 'boolean') next.autoUpdate = patch.autoUpdate;
         if (mongoDb) {
             await mongoDb.collection('settings').updateOne(
                 { _id: 'global' },
@@ -165,6 +172,9 @@ async function createHubDb(config, { log = console.log } = {}) {
             activeSessions,
             connectedSessions,
             maintenance: Boolean(payload.maintenance),
+            gitCommit: String(payload.gitCommit || '').trim().slice(0, 40),
+            gitBranch: String(payload.gitBranch || '').trim().slice(0, 60),
+            appVersion: String(payload.appVersion || '').trim().slice(0, 32),
             memMB: Math.max(0, Number(payload.memMB) || 0),
             heapUsedMB: Math.max(0, Number(payload.heapUsedMB) || 0),
             uptimeSec: Math.max(0, Number(payload.uptimeSec) || 0),

@@ -38,7 +38,25 @@ th { color: var(--sub); font-size: 0.74rem; text-transform: uppercase; letter-sp
 .badge.proxy { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
 .badge.direct { background: rgba(167, 139, 250, 0.2); color: #ddd6fe; }
 .badge.pairing, .badge.connecting { background: rgba(251, 191, 36, 0.18); color: #fde68a; }
+.badge.ver { background: rgba(148, 173, 199, 0.14); color: #cbd5e1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .err { color: var(--danger); font-size: 0.84rem; margin-top: 8px; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.switch-lbl { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+.switch { position: relative; width: 44px; height: 24px; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch-track { position: absolute; inset: 0; background: #1e3148; border: 1px solid var(--border); border-radius: 999px; transition: background 0.18s ease, border-color 0.18s ease; }
+.switch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #cbd5e1; transition: transform 0.18s ease, background 0.18s ease; }
+.switch input:checked + .switch-track { background: rgba(0, 168, 132, 0.3); border-color: var(--accent); }
+.switch input:checked + .switch-track::after { transform: translateX(20px); background: var(--accent); }
+.info-banner { margin-top: 12px; padding: 11px 13px; border-radius: 11px; font-size: 0.84rem; line-height: 1.45; border: 1px solid var(--border); background: #0b1624; display: none; }
+.info-banner.show { display: block; }
+.info-banner.info { border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.09); color: #bae6fd; }
+.info-banner.ok { border-color: rgba(0, 168, 132, 0.5); background: rgba(0, 168, 132, 0.12); color: #a7f3d0; }
+.info-banner.warn { border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.11); color: #fde68a; }
+.info-banner.error { border-color: rgba(248, 113, 113, 0.45); background: rgba(248, 113, 113, 0.11); color: #fecaca; }
+.commit-list { margin-top: 7px; padding-left: 16px; font-size: 0.78rem; color: var(--sub); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn.sky { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #bae6fd; }
 </style>
 </head>
 <body>
@@ -75,14 +93,35 @@ th { color: var(--sub); font-size: 0.74rem; text-transform: uppercase; letter-sp
       <button class="btn primary" id="saveMaintBtn" type="button">Save Global Setting</button>
     </div>
 
+    <div class="card" id="fleetUpdateCard">
+      <div class="switch-row">
+        <div>
+          <h2 style="font-size:1rem;margin-bottom:3px">Fleet Auto-Update &amp; Restart</h2>
+          <p style="color:var(--sub);font-size:0.8rem">Checks every online worker node via API before pulling — never restarts servers when no updates are available.</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <label class="switch-lbl" title="Automatically check and restart outdated worker nodes once when new commits are pushed">
+            <span class="switch">
+              <input type="checkbox" id="autoUpdateChk">
+              <span class="switch-track"></span>
+            </span>
+            <strong style="font-size:0.84rem">Auto-Update</strong>
+          </label>
+          <button class="btn sky" id="checkUpdatesBtn" type="button">Check Updates</button>
+          <button class="btn primary" id="applyUpdatesBtn" type="button">Update &amp; Restart All Nodes</button>
+        </div>
+      </div>
+      <div id="updateBanner" class="info-banner" role="status" aria-live="polite"></div>
+    </div>
+
     <div class="card">
       <h2 style="font-size:1rem;margin-bottom:12px">Worker Nodes (<span id="nodeCount">0</span>)</h2>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Node ID</th><th>Status</th><th>Routing</th><th>Sessions</th><th>RAM</th><th>Uptime</th><th>Action</th></tr>
+            <tr><th>Node ID</th><th>Status</th><th>Version</th><th>Routing</th><th>Sessions</th><th>RAM</th><th>Uptime</th><th>Action</th></tr>
           </thead>
-          <tbody id="nodeRows"><tr><td colspan="7" style="color:var(--sub)">No worker nodes registered yet.</td></tr></tbody>
+          <tbody id="nodeRows"><tr><td colspan="8" style="color:var(--sub)">No worker nodes registered yet.</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -129,27 +168,36 @@ async function loadStats() {
   $('kUsers').textContent = String(h.registeredUsers || 0);
   $('kDb').textContent = `${(d.dbMode || 'mem').toUpperCase()} · ${h.rssMB || 0} MB`;
   $('maintChk').checked = Boolean(d.maintenance);
+  $('autoUpdateChk').checked = Boolean(d.autoUpdate);
 
   const nodes = d.nodes || [];
   $('nodeCount').textContent = String(nodes.length);
   const nt = $('nodeRows');
   if (!nodes.length) {
-    nt.innerHTML = '<tr><td colspan="7" style="color:var(--sub)">No worker nodes have sent a heartbeat yet.</td></tr>';
+    nt.innerHTML = '<tr><td colspan="8" style="color:var(--sub)">No worker nodes have sent a heartbeat yet.</td></tr>';
   } else {
     nt.innerHTML = '';
     for (const n of nodes) {
       const tr = document.createElement('tr');
+      const verLabel = n.gitCommit ? `${n.gitCommit}${n.gitBranch ? ` · ${n.gitBranch}` : ''}` : (n.appVersion || '—');
       tr.innerHTML = `
         <td><strong>${esc(n.nodeId)}</strong><br><span style="font-size:0.74rem;color:var(--sub)">${esc(n.directPublicUrl || n.internalUrl)}</span></td>
         <td><span class="badge ${n.alive ? 'online' : 'offline'}">${n.alive ? 'online' : 'offline'}</span></td>
+        <td><span class="badge ver">${esc(verLabel)}</span></td>
         <td><span class="badge ${n.routingMode}">${n.routingMode.toUpperCase()}</span></td>
         <td>${n.activeSessions} / ${n.maxSessions}</td>
         <td>${n.memMB || 0} MB</td>
         <td>${fmtSec(n.uptimeSec)}</td>
-        <td><button class="btn danger" data-rmnode="${esc(n.nodeId)}" type="button">Remove</button></td>
+        <td style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn sky" data-updnode="${esc(n.nodeId)}" type="button" ${n.alive ? '' : 'disabled'}>Update</button>
+          <button class="btn danger" data-rmnode="${esc(n.nodeId)}" type="button">Remove</button>
+        </td>
       `;
       nt.appendChild(tr);
     }
+    nt.querySelectorAll('[data-updnode]').forEach((b) => {
+      b.addEventListener('click', () => runApplyUpdates(b.dataset.updnode));
+    });
     nt.querySelectorAll('[data-rmnode]').forEach((b) => {
       b.addEventListener('click', async () => {
         if (!confirm(`Remove node ${b.dataset.rmnode} from registry?`)) return;
@@ -199,6 +247,126 @@ $('adminLoginForm').addEventListener('submit', async (ev) => {
   if (!r.ok || !d.ok) { $('loginErr').textContent = d.error || 'Login failed'; return; }
   $('adminPwd').value = '';
   loadStats();
+});
+
+function showUpdateBanner(tone, title, commits = [], detailLines = []) {
+  const el = $('updateBanner');
+  el.className = `info-banner show ${tone}`;
+  let html = `<div><strong>${esc(title)}</strong></div>`;
+  if (detailLines.length) {
+    html += `<div style="margin-top:4px;font-size:0.79rem;opacity:0.9">${detailLines.map((l) => esc(l)).join('<br>')}</div>`;
+  }
+  if (commits.length) {
+    html += `<ul class="commit-list">${commits.slice(0, 6).map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`;
+  }
+  el.innerHTML = html;
+}
+
+function setUpdateControlsBusy(busy) {
+  $('checkUpdatesBtn').disabled = busy;
+  $('applyUpdatesBtn').disabled = busy;
+  $('autoUpdateChk').disabled = busy;
+}
+
+async function runCheckUpdates() {
+  setUpdateControlsBusy(true);
+  showUpdateBanner('info', 'Checking all online worker nodes for updates…');
+  try {
+    const r = await fetch('/api/admin/updates/check', { cache: 'no-store' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      showUpdateBanner('error', d.error || 'Could not check for updates.');
+      return;
+    }
+    const perNode = (d.nodes || []).map((n) => `${n.nodeId}: ${n.message || n.status}`);
+    const firstWithCommits = (d.nodes || []).find((n) => Array.isArray(n.commits) && n.commits.length);
+    if (d.anyUpdates) {
+      showUpdateBanner('warn', d.message, firstWithCommits?.commits || [], perNode);
+    } else if (d.status === 'unreachable') {
+      showUpdateBanner('error', d.message, [], perNode);
+    } else {
+      showUpdateBanner('info', d.message || 'Update not available — all nodes are already up to date.', [], perNode);
+    }
+  } catch (err) {
+    showUpdateBanner('error', err?.message || 'Network error while checking updates.');
+  } finally {
+    setUpdateControlsBusy(false);
+  }
+}
+
+async function runApplyUpdates(nodeId = '') {
+  setUpdateControlsBusy(true);
+  showUpdateBanner('info', nodeId
+    ? `Checking ${nodeId} for updates (will only restart if an update is available)…`
+    : 'Checking all online worker nodes for updates (only outdated nodes will restart)…');
+  try {
+    const r = await fetch('/api/admin/updates/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(nodeId ? { nodeId } : {}),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      showUpdateBanner('error', d.error || 'Update request failed.');
+      return;
+    }
+    const perNode = (d.results || []).map((n) => `${n.nodeId}: ${n.message || n.status}`);
+    const firstWithCommits = (d.results || []).find((n) => Array.isArray(n.commits) && n.commits.length);
+    if (d.anyUpdated) {
+      showUpdateBanner('ok', d.message, firstWithCommits?.commits || [], perNode);
+      setTimeout(loadStats, 4500);
+    } else if (d.status === 'failed') {
+      showUpdateBanner('error', d.message, [], perNode);
+    } else {
+      showUpdateBanner('info', d.message || 'Update not available — all online nodes are already up to date. No servers were restarted.', [], perNode);
+    }
+  } catch (err) {
+    showUpdateBanner('error', err?.message || 'Network error while applying updates.');
+  } finally {
+    setUpdateControlsBusy(false);
+  }
+}
+
+$('checkUpdatesBtn').addEventListener('click', () => runCheckUpdates());
+$('applyUpdatesBtn').addEventListener('click', () => runApplyUpdates(''));
+
+$('autoUpdateChk').addEventListener('change', async () => {
+  const enabled = $('autoUpdateChk').checked;
+  setUpdateControlsBusy(true);
+  if (enabled) {
+    showUpdateBanner('info', 'Enabling Auto-Update & checking all online nodes…');
+  }
+  try {
+    const r = await fetch('/api/admin/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ autoUpdate: enabled }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      $('autoUpdateChk').checked = !enabled;
+      showUpdateBanner('error', d.error || 'Failed to save Auto-Update toggle.');
+      return;
+    }
+    if (!enabled) {
+      showUpdateBanner('info', 'Auto-Update disabled. Worker nodes will only update when triggered manually.');
+    } else if (d.updateResult) {
+      const u = d.updateResult;
+      const perNode = (u.results || []).map((n) => `${n.nodeId}: ${n.message || n.status}`);
+      const firstWithCommits = (u.results || []).find((n) => Array.isArray(n.commits) && n.commits.length);
+      if (u.anyUpdated) {
+        showUpdateBanner('ok', `Auto-Update enabled · ${u.message}`, firstWithCommits?.commits || [], perNode);
+        setTimeout(loadStats, 4500);
+      } else {
+        showUpdateBanner('info', `Auto-Update enabled · ${u.message}`, [], perNode);
+      }
+    }
+  } catch (err) {
+    $('autoUpdateChk').checked = !enabled;
+    showUpdateBanner('error', err?.message || 'Network error saving Auto-Update toggle.');
+  } finally {
+    setUpdateControlsBusy(false);
+  }
 });
 
 $('saveMaintBtn').addEventListener('click', async () => {

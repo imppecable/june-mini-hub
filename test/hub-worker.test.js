@@ -367,3 +367,181 @@ test('End-to-End Hub <-> Workers: Heartbeat registration, Proxy Mode, Direct Mod
         fs.rmSync(dirW2, { recursive: true, force: true });
     }
 });
+
+test('Fleet Smart Auto-Update: returns "Update not available" without restarting when current; updates & restarts ONLY outdated nodes once', async () => {
+    const dirW1 = fs.mkdtempSync(path.join(os.tmpdir(), 'june-upd-w1-'));
+    const dirW2 = fs.mkdtempSync(path.join(os.tmpdir(), 'june-upd-w2-'));
+
+    // Fake git + npm executor per worker so we can simulate both up-to-date and behind states cleanly
+    function makeFakeGitState({ initialSha, remoteSha, behind = 0, depsChanged = false }) {
+        const state = { sha: initialSha, remoteSha, behind, depsChanged, pulls: 0, npmInstalls: 0, exits: [] };
+        const execFileImpl = async (cmd, args) => {
+            if (cmd === 'git') {
+                const key = args.join(' ');
+                if (key === 'rev-parse HEAD') return { stdout: state.sha + '\n', stderr: '' };
+                if (key === 'rev-parse --short HEAD') return { stdout: state.sha.slice(0, 7) + '\n', stderr: '' };
+                if (key === 'rev-parse --abbrev-ref HEAD') return { stdout: 'main\n', stderr: '' };
+                if (key.startsWith('log -1 --pretty=%s')) return { stdout: 'Latest commit\n', stderr: '' };
+                if (key.startsWith('log -1 --pretty=%cI')) return { stdout: '2026-09-04T12:00:00Z\n', stderr: '' };
+                if (key.startsWith('fetch ')) return { stdout: '', stderr: '' };
+                if (key === 'rev-parse origin/main') return { stdout: state.remoteSha + '\n', stderr: '' };
+                if (key === 'rev-parse --short origin/main') return { stdout: state.remoteSha.slice(0, 7) + '\n', stderr: '' };
+                if (key.startsWith('rev-list --count')) return { stdout: `${state.behind}\n`, stderr: '' };
+                if (key.startsWith('log --oneline')) {
+                    return { stdout: `${state.remoteSha.slice(0, 7)} Fix media full width\n1111111 Add fleet updater\n`, stderr: '' };
+                }
+                if (key.startsWith('diff --name-only')) {
+                    return { stdout: state.depsChanged ? 'package.json\nsrc/updater.js\n' : 'src/updater.js\n', stderr: '' };
+                }
+                if (key.startsWith('pull ') || key.startsWith('reset ')) {
+                    state.pulls++;
+                    state.sha = state.remoteSha;
+                    state.behind = 0;
+                    return { stdout: 'Updating...\n', stderr: '' };
+                }
+            }
+            if (cmd === 'npm' || cmd === 'npm.cmd') {
+                state.npmInstalls++;
+                return { stdout: 'added 0 packages\n', stderr: '' };
+            }
+            return { stdout: '', stderr: '' };
+        };
+        return { state, execFileImpl };
+    }
+
+    const g1 = makeFakeGitState({ initialSha: 'aaaa111000000000', remoteSha: 'aaaa111000000000', behind: 0, depsChanged: true });
+    const g2 = makeFakeGitState({ initialSha: 'aaaa111000000000', remoteSha: 'aaaa111000000000', behind: 0, depsChanged: false });
+
+    const hub = await startHubServer({
+        port: 0,
+        silent: true,
+        clusterSecret: 'upd-secret-123',
+        adminPassword: 'upd-admin-password',
+        autoUpdateIntervalSec: 3600,
+    });
+    const hubUrl = `http://127.0.0.1:${hub.port}`;
+
+    const w1 = await startWorkerServer({
+        port: 0,
+        silent: true,
+        dataDir: dirW1,
+        nodeId: 'Node-Alpha',
+        coordinatorUrl: hubUrl,
+        clusterSecret: 'upd-secret-123',
+        bootSaved: false,
+        startHeartbeat: false,
+        updaterExecFile: g1.execFileImpl,
+        onUpdateExit: (code) => g1.state.exits.push(code),
+        socketFactory: () => ({ ev: new (require('events').EventEmitter)(), end() {} }),
+    });
+    w1.config.internalUrl = `http://127.0.0.1:${w1.port}`;
+
+    const w2 = await startWorkerServer({
+        port: 0,
+        silent: true,
+        dataDir: dirW2,
+        nodeId: 'Node-Beta',
+        coordinatorUrl: hubUrl,
+        clusterSecret: 'upd-secret-123',
+        bootSaved: false,
+        startHeartbeat: false,
+        updaterExecFile: g2.execFileImpl,
+        onUpdateExit: (code) => g2.state.exits.push(code),
+        socketFactory: () => ({ ev: new (require('events').EventEmitter)(), end() {} }),
+    });
+    w2.config.internalUrl = `http://127.0.0.1:${w2.port}`;
+
+    try {
+        await w1.updater.readLocalVersion();
+        await w2.updater.readLocalVersion();
+        await w1.workerAgent.sendHeartbeat();
+        await w2.workerAgent.sendHeartbeat();
+
+        const login = await req(hubUrl, '/api/admin/login', {
+            method: 'POST',
+            body: { password: 'upd-admin-password' },
+        });
+        assert.equal(login.status, 200);
+        const cookie = login.cookie;
+
+        // Heartbeats include gitCommit for Admin table display
+        const stats = await req(hubUrl, '/api/admin/stats', { cookie });
+        assert.equal(stats.json.nodes.find((n) => n.nodeId === 'Node-Alpha')?.gitCommit, 'aaaa111');
+
+        // 1) When NO updates exist: Check reports up_to_date & Apply does NOT restart ANY node!
+        const chk0 = await req(hubUrl, '/api/admin/updates/check', { cookie });
+        assert.equal(chk0.status, 200);
+        assert.equal(chk0.json.anyUpdates, false);
+        assert.equal(chk0.json.status, 'up_to_date');
+        assert.match(chk0.json.message, /Update not available/i);
+
+        const app0 = await req(hubUrl, '/api/admin/updates/apply', {
+            method: 'POST',
+            cookie,
+            body: {},
+        });
+        assert.equal(app0.status, 200);
+        assert.equal(app0.json.anyUpdated, false);
+        assert.equal(app0.json.updatedCount, 0);
+        assert.match(app0.json.message, /Update not available.*No servers were restarted/i);
+        assert.equal(g1.state.pulls, 0);
+        assert.equal(g2.state.pulls, 0);
+        assert.equal(g1.state.exits.length, 0);
+        assert.equal(g2.state.exits.length, 0);
+
+        // 2) Toggling Auto-Update ON when no updates exist replies cleanly & restarts ZERO servers!
+        const togOn = await req(hubUrl, '/api/admin/settings', {
+            method: 'POST',
+            cookie,
+            body: { autoUpdate: true },
+        });
+        assert.equal(togOn.status, 200);
+        assert.equal(togOn.json.autoUpdate, true);
+        assert.equal(togOn.json.updateResult?.anyUpdated, false);
+        assert.match(togOn.json.updateResult?.message || '', /Update not available/i);
+        assert.equal(g1.state.exits.length, 0);
+        assert.equal(g2.state.exits.length, 0);
+
+        // 3) Simulate 2 new commits pushed on Node-Alpha only (Node-Beta already on latest)
+        g1.state.remoteSha = 'bbbb222000000000';
+        g1.state.behind = 2;
+        g2.state.sha = 'bbbb222000000000';
+        g2.state.remoteSha = 'bbbb222000000000';
+        g2.state.behind = 0;
+
+        const chk1 = await req(hubUrl, '/api/admin/updates/check', { cookie });
+        assert.equal(chk1.json.anyUpdates, true);
+        assert.equal(chk1.json.updatableCount, 1);
+        assert.equal(chk1.json.upToDateCount, 1);
+
+        // Apply fleet updates: ONLY Node-Alpha pulls, runs npm install, and restarts once (Node-Beta untouched!)
+        const app1 = await req(hubUrl, '/api/admin/updates/apply', {
+            method: 'POST',
+            cookie,
+            body: { scheduleRestart: false },
+        });
+        assert.equal(app1.status, 200);
+        assert.equal(app1.json.anyUpdated, true);
+        assert.equal(app1.json.updatedCount, 1);
+        assert.equal(app1.json.upToDateCount, 1);
+        assert.equal(g1.state.pulls, 1, 'Outdated Node-Alpha pulled exactly once');
+        assert.equal(g1.state.npmInstalls, 1, 'package.json change triggered npm install on Node-Alpha');
+        assert.equal(g2.state.pulls, 0, 'Up-to-date Node-Beta was NOT pulled or restarted');
+
+        // 4) Running Apply again right after reports Update not available again!
+        const app2 = await req(hubUrl, '/api/admin/updates/apply', {
+            method: 'POST',
+            cookie,
+            body: { scheduleRestart: false },
+        });
+        assert.equal(app2.json.anyUpdated, false);
+        assert.match(app2.json.message, /Update not available/i);
+        assert.equal(g1.state.pulls, 1, 'Did not re-pull or restart a second time');
+    } finally {
+        await w1.stop();
+        await w2.stop();
+        await hub.stop();
+        fs.rmSync(dirW1, { recursive: true, force: true });
+        fs.rmSync(dirW2, { recursive: true, force: true });
+    }
+});

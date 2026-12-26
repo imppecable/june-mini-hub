@@ -4,11 +4,13 @@ const express = require('express');
 const { createRateLimiter, getClientIp } = require('../rateLimit');
 const { normalizePhone } = require('../auth');
 
-function createAdminRouter({ config, auth, db, fetchImpl }) {
+function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
     const doFetch = fetchImpl || global.fetch;
     const router = express.Router();
     const json = express.json({ limit: '64kb' });
     const adminLoginLimiter = createRateLimiter({ max: 10, windowMs: 5 * 60 * 1000 });
+    let lastAutoUpdateSummary = null;
+    let fleetUpdateBusy = false;
 
     function requireAdmin(req, res, next) {
         if (auth.isAdminRequest(req)) return next();
@@ -20,6 +22,222 @@ function createAdminRouter({ config, auth, db, fetchImpl }) {
         if (config.clusterSecret) h['x-cluster-secret'] = config.clusterSecret;
         return h;
     }
+
+    async function checkFleetUpdates(targetNodeId = '') {
+        const allNodes = await db.listNodes();
+        const filtered = targetNodeId
+            ? allNodes.filter((n) => n.nodeId === targetNodeId)
+            : allNodes;
+        const online = filtered.filter((n) => n.alive && n.internalUrl);
+        if (!online.length) {
+            return {
+                ok: true,
+                anyUpdates: false,
+                status: 'no_online_nodes',
+                updatableCount: 0,
+                upToDateCount: 0,
+                unreachableCount: 0,
+                checkedAt: Date.now(),
+                message: targetNodeId
+                    ? `Node "${targetNodeId}" is offline or unreachable.`
+                    : 'No online worker nodes are connected right now.',
+                nodes: [],
+            };
+        }
+
+        const results = await Promise.all(online.map(async (n) => {
+            try {
+                const wr = await doFetch(`${n.internalUrl}/internal/update/check`, {
+                    method: 'GET',
+                    headers: workerHeaders(),
+                    signal: AbortSignal.timeout(25000),
+                });
+                const wd = await wr.json().catch(() => null);
+                if (!wr.ok || !wd) {
+                    return {
+                        nodeId: n.nodeId,
+                        ok: false,
+                        hasUpdate: false,
+                        status: 'unreachable',
+                        currentCommit: n.gitCommit || '',
+                        message: wd?.error || `Worker returned HTTP ${wr.status}`,
+                    };
+                }
+                return { nodeId: n.nodeId, ...wd };
+            } catch (err) {
+                return {
+                    nodeId: n.nodeId,
+                    ok: false,
+                    hasUpdate: false,
+                    status: 'unreachable',
+                    currentCommit: n.gitCommit || '',
+                    message: err?.message || 'Could not reach worker node',
+                };
+            }
+        }));
+
+        const updatable = results.filter((r) => r.ok && r.hasUpdate);
+        const upToDate = results.filter((r) => r.ok && !r.hasUpdate && r.supported !== false);
+        const unsupported = results.filter((r) => r.ok && r.supported === false);
+        const unreachable = results.filter((r) => !r.ok);
+
+        let message;
+        let status;
+        if (updatable.length > 0) {
+            status = 'update_available';
+            const totalCommits = Math.max(...updatable.map((u) => Number(u.behindCount) || 1));
+            const latest = updatable[0].latestCommit || '';
+            message = `Update available on ${updatable.length} of ${online.length} online node${online.length === 1 ? '' : 's'}${latest ? ` (latest: ${latest}, ${totalCommits} new commit${totalCommits === 1 ? '' : 's'})` : ''}.`;
+        } else if (unreachable.length === online.length) {
+            status = 'unreachable';
+            message = 'Could not check updates — unable to reach online worker nodes.';
+        } else if (unsupported.length === online.length) {
+            status = 'unsupported';
+            message = 'Remote git updates are not available on these nodes (.git folder missing).';
+        } else {
+            status = 'up_to_date';
+            const cur = upToDate[0]?.currentCommit || '';
+            message = `Update not available — all ${upToDate.length} online node${upToDate.length === 1 ? '' : 's'} ${upToDate.length === 1 ? 'is' : 'are'} already running the latest version${cur ? ` (${cur})` : ''}.`;
+        }
+
+        return {
+            ok: true,
+            anyUpdates: updatable.length > 0,
+            status,
+            updatableCount: updatable.length,
+            upToDateCount: upToDate.length,
+            unsupportedCount: unsupported.length,
+            unreachableCount: unreachable.length,
+            checkedAt: Date.now(),
+            message,
+            nodes: results,
+        };
+    }
+
+    async function applyFleetUpdates({ nodeId = '', scheduleRestart = true } = {}) {
+        if (fleetUpdateBusy) {
+            return {
+                ok: true,
+                anyUpdated: false,
+                status: 'in_progress',
+                updatedCount: 0,
+                upToDateCount: 0,
+                unreachableCount: 0,
+                message: 'A fleet update check is already in progress. Please wait a few seconds.',
+                results: [],
+            };
+        }
+        fleetUpdateBusy = true;
+        try {
+            const allNodes = await db.listNodes();
+            const filtered = nodeId
+                ? allNodes.filter((n) => n.nodeId === nodeId)
+                : allNodes;
+            const online = filtered.filter((n) => n.alive && n.internalUrl);
+            if (!online.length) {
+                return {
+                    ok: true,
+                    anyUpdated: false,
+                    status: 'no_online_nodes',
+                    updatedCount: 0,
+                    upToDateCount: 0,
+                    unreachableCount: 0,
+                    checkedAt: Date.now(),
+                    message: nodeId
+                        ? `Node "${nodeId}" is offline or unreachable.`
+                        : 'No online worker nodes found to update.',
+                    results: [],
+                };
+            }
+
+            const results = await Promise.all(online.map(async (n) => {
+                try {
+                    const wr = await doFetch(`${n.internalUrl}/internal/update/apply`, {
+                        method: 'POST',
+                        headers: workerHeaders(),
+                        body: JSON.stringify({ scheduleRestart }),
+                        signal: AbortSignal.timeout(90000),
+                    });
+                    const wd = await wr.json().catch(() => null);
+                    if (!wr.ok || !wd) {
+                        return {
+                            nodeId: n.nodeId,
+                            ok: false,
+                            updated: false,
+                            restarted: false,
+                            status: 'unreachable',
+                            message: wd?.error || `Worker returned HTTP ${wr.status}`,
+                        };
+                    }
+                    return { nodeId: n.nodeId, ...wd };
+                } catch (err) {
+                    return {
+                        nodeId: n.nodeId,
+                        ok: false,
+                        updated: false,
+                        restarted: false,
+                        status: 'unreachable',
+                        message: err?.message || 'Could not reach worker node',
+                    };
+                }
+            }));
+
+            const updated = results.filter((r) => r.ok && r.updated);
+            const upToDate = results.filter((r) => r.ok && !r.updated && r.status === 'up_to_date');
+            const unsupported = results.filter((r) => r.ok && r.status === 'unsupported');
+            const failed = results.filter((r) => !r.ok);
+
+            let status;
+            let message;
+            if (updated.length > 0) {
+                status = 'updating';
+                const toSha = updated[0].toCommit || updated[0].latestCommit || '';
+                message = `Updated & restarting ${updated.length} node${updated.length === 1 ? '' : 's'}${toSha ? ` (${toSha})` : ''} once cleanly.${upToDate.length ? ` ${upToDate.length} already up to date (untouched).` : ''}`;
+            } else if (failed.length === online.length) {
+                status = 'failed';
+                message = 'Could not update nodes — all targeted worker nodes were unreachable or returned an error.';
+            } else if (unsupported.length === online.length) {
+                status = 'unsupported';
+                message = 'Update not available — worker nodes do not have a .git repository configured.';
+            } else {
+                status = 'up_to_date';
+                const cur = upToDate[0]?.currentCommit || '';
+                message = `Update not available — all online nodes are already up to date${cur ? ` (${cur})` : ''}. No servers were restarted.`;
+            }
+
+            const summary = {
+                ok: true,
+                anyUpdated: updated.length > 0,
+                status,
+                updatedCount: updated.length,
+                upToDateCount: upToDate.length,
+                unsupportedCount: unsupported.length,
+                unreachableCount: failed.length,
+                checkedAt: Date.now(),
+                message,
+                results,
+            };
+            lastAutoUpdateSummary = { ...summary, at: Date.now() };
+            return summary;
+        } finally {
+            fleetUpdateBusy = false;
+        }
+    }
+
+    // Background Auto-Update watcher: when enabled in Admin Panel, checks periodically and
+    // updates & restarts outdated worker nodes ONCE (never restarting up-to-date nodes).
+    const autoUpdateIntervalMs = Math.max(15000, Number(config.autoUpdateIntervalMs) || 300000);
+    const autoUpdateTimer = setInterval(async () => {
+        try {
+            const st = await db.getSettings();
+            if (!st.autoUpdate) return;
+            const res = await applyFleetUpdates({ scheduleRestart: true });
+            if (res.anyUpdated) {
+                log(`[hub-updater] Auto-update applied: ${res.message}`);
+            }
+        } catch (_) {}
+    }, autoUpdateIntervalMs);
+    autoUpdateTimer.unref?.();
 
     router.post('/api/admin/login', json, (req, res) => {
         const hit = adminLoginLimiter.check(getClientIp(req));
@@ -61,6 +279,8 @@ function createAdminRouter({ config, auth, db, fetchImpl }) {
             res.json({
                 ok: true,
                 maintenance: Boolean(settings.maintenance),
+                autoUpdate: Boolean(settings.autoUpdate),
+                lastUpdateCheck: lastAutoUpdateSummary,
                 dbMode: db.mode,
                 hub: {
                     rssMB: Math.round(mem.rss / 1024 / 1024),
@@ -85,10 +305,44 @@ function createAdminRouter({ config, auth, db, fetchImpl }) {
 
     router.post('/api/admin/settings', requireAdmin, json, async (req, res) => {
         try {
-            const updated = await db.updateSettings({ maintenance: req.body?.maintenance });
-            res.json({ ok: true, ...updated });
+            const prev = await db.getSettings();
+            const updated = await db.updateSettings({
+                maintenance: req.body?.maintenance,
+                autoUpdate: req.body?.autoUpdate,
+            });
+            let updateResult = null;
+            // When Auto-Update toggle is turned ON (or explicitly requested), run an immediate smart check
+            // that updates ONLY if an update actually exists — never restarting up-to-date nodes.
+            const turnedOn = !prev.autoUpdate && updated.autoUpdate;
+            if (turnedOn || req.body?.runUpdateCheck === true) {
+                updateResult = await applyFleetUpdates({
+                    scheduleRestart: req.body?.scheduleRestart !== false,
+                });
+            }
+            res.json({ ok: true, ...updated, updateResult });
         } catch (err) {
             res.status(500).json({ ok: false, error: err?.message || 'Update failed' });
+        }
+    });
+
+    router.get('/api/admin/updates/check', requireAdmin, async (req, res) => {
+        try {
+            const nodeId = typeof req.query?.nodeId === 'string' ? req.query.nodeId.trim() : '';
+            const info = await checkFleetUpdates(nodeId);
+            res.json(info);
+        } catch (err) {
+            res.status(500).json({ ok: false, error: err?.message || 'Update check failed' });
+        }
+    });
+
+    router.post('/api/admin/updates/apply', requireAdmin, json, async (req, res) => {
+        try {
+            const nodeId = typeof req.body?.nodeId === 'string' ? req.body.nodeId.trim() : '';
+            const scheduleRestart = req.body?.scheduleRestart !== false;
+            const summary = await applyFleetUpdates({ nodeId, scheduleRestart });
+            res.json(summary);
+        } catch (err) {
+            res.status(500).json({ ok: false, error: err?.message || 'Fleet update failed' });
         }
     });
 
@@ -142,7 +396,10 @@ function createAdminRouter({ config, auth, db, fetchImpl }) {
         }
     });
 
-    router.destroyLimiters = () => adminLoginLimiter.destroy();
+    router.destroyLimiters = () => {
+        clearInterval(autoUpdateTimer);
+        adminLoginLimiter.destroy();
+    };
     return router;
 }
 
