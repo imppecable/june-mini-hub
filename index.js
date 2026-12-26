@@ -17,6 +17,8 @@ const { createAdminRouter } = require('./src/routes/adminApi');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const WEBCHAT_ASSETS_DIR = path.join(PUBLIC_DIR, 'webchat-assets');
+const WEBCHAT_INDEX_PATH = path.join(WEBCHAT_ASSETS_DIR, 'index.html');
+const HUB_ASSET_VERSION = Date.now().toString(36);
 
 async function createHubApp(overrides = {}) {
     const config = createConfig(overrides);
@@ -122,7 +124,28 @@ async function createHubApp(overrides = {}) {
             return res.redirect(`${node.directPublicUrl}/sso?token=${encodeURIComponent(token)}`);
         }
 
-        // Proxy Mode: stream /chat, /api/*, media, voice notes & SSE transparently over HTTPS!
+        // Proxy Mode: serve /chat HTML shell directly from Render Hub so favicon, manifest,
+        // CSS, and JS always match the Hub deploy instantly with zero VPS round-trip!
+        if (req.method === 'GET' && req.path === '/chat' && fs.existsSync(WEBCHAT_INDEX_PATH)) {
+            return fs.readFile(WEBCHAT_INDEX_PATH, 'utf8', (err, html) => {
+                if (err) {
+                    return proxyToWorker(req, res, {
+                        targetBaseUrl: node.internalUrl,
+                        tenantPhone: userSess.phone,
+                        clusterSecret: config.clusterSecret,
+                    });
+                }
+                const stamped = html.replace(
+                    /(\/webchat-assets\/(?:css|js)\/[^"'?]+)(?=["'])/g,
+                    `$1?v=${HUB_ASSET_VERSION}`
+                );
+                res.setHeader('Content-Type', 'text/html; charset=utf-8');
+                res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+                return res.send(stamped);
+            });
+        }
+
+        // Proxy Mode: stream /api/*, media, voice notes & SSE transparently over HTTPS!
         return proxyToWorker(req, res, {
             targetBaseUrl: node.internalUrl,
             tenantPhone: userSess.phone,
