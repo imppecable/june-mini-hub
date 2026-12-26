@@ -11,6 +11,8 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
     const adminLoginLimiter = createRateLimiter({ max: 10, windowMs: 5 * 60 * 1000 });
     let lastAutoUpdateSummary = null;
     let fleetUpdateBusy = false;
+    const bootCheckedNodes = new Set();
+    const inFlightNodeChecks = new Set();
 
     function requireAdmin(req, res, next) {
         if (auth.isAdminRequest(req)) return next();
@@ -187,6 +189,10 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
             const unsupported = results.filter((r) => r.ok && r.status === 'unsupported');
             const failed = results.filter((r) => !r.ok);
 
+            for (const r of results) {
+                if (r.ok && r.nodeId) bootCheckedNodes.add(r.nodeId);
+            }
+
             let status;
             let message;
             if (updated.length > 0) {
@@ -224,20 +230,53 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
         }
     }
 
-    // Background Auto-Update watcher: when enabled in Admin Panel, checks periodically and
-    // updates & restarts outdated worker nodes ONCE (never restarting up-to-date nodes).
-    const autoUpdateIntervalMs = Math.max(15000, Number(config.autoUpdateIntervalMs) || 300000);
-    const autoUpdateTimer = setInterval(async () => {
+    // Background Auto-Update watcher:
+    // 1. Runs an immediate startup sweep after Hub boot/redeploy (so Render redeploys never wait a full interval).
+    // 2. Runs on the first heartbeat of any worker not yet checked since Hub boot (handles Hub wake-ups / late nodes).
+    // 3. Polls periodically (default every 60s) and updates & restarts outdated worker nodes ONCE.
+    const autoUpdateIntervalMs = Math.max(15000, Number(config.autoUpdateIntervalMs) || 60000);
+    const autoUpdateStartupDelayMs = Number.isFinite(Number(config.autoUpdateStartupDelayMs))
+        ? Number(config.autoUpdateStartupDelayMs)
+        : 8000;
+    let destroyed = false;
+
+    async function runAutoUpdateSweep(reason, targetNodeId = '') {
+        if (destroyed) return;
         try {
             const st = await db.getSettings();
             if (!st.autoUpdate) return;
-            const res = await applyFleetUpdates({ scheduleRestart: true });
+            const res = await applyFleetUpdates({ nodeId: targetNodeId, scheduleRestart: true });
             if (res.anyUpdated) {
-                log(`[hub-updater] Auto-update applied: ${res.message}`);
+                log(`[hub-updater] Auto-update (${reason}) applied: ${res.message}`);
+            } else if (res.status === 'failed') {
+                log(`[hub-updater] Auto-update (${reason}) warning: ${res.message}`);
             }
-        } catch (_) {}
+        } catch (err) {
+            log(`[hub-updater] Auto-update (${reason}) error: ${err?.message || err}`);
+        }
+    }
+
+    let startupAutoUpdateTimer = null;
+    if (autoUpdateStartupDelayMs >= 0) {
+        startupAutoUpdateTimer = setTimeout(() => {
+            runAutoUpdateSweep('startup').catch(() => {});
+        }, autoUpdateStartupDelayMs);
+        startupAutoUpdateTimer.unref?.();
+    }
+
+    const autoUpdateTimer = setInterval(() => {
+        runAutoUpdateSweep('periodic').catch(() => {});
     }, autoUpdateIntervalMs);
     autoUpdateTimer.unref?.();
+
+    router.onWorkerHeartbeat = (doc, settings) => {
+        if (destroyed || !settings?.autoUpdate || !doc?.nodeId || !doc?.internalUrl) return;
+        if (bootCheckedNodes.has(doc.nodeId) || inFlightNodeChecks.has(doc.nodeId)) return;
+        inFlightNodeChecks.add(doc.nodeId);
+        runAutoUpdateSweep('first-heartbeat', doc.nodeId)
+            .catch(() => {})
+            .finally(() => { inFlightNodeChecks.delete(doc.nodeId); });
+    };
 
     router.post('/api/admin/login', json, (req, res) => {
         const hit = adminLoginLimiter.check(getClientIp(req));
@@ -280,6 +319,7 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
                 ok: true,
                 maintenance: Boolean(settings.maintenance),
                 autoUpdate: Boolean(settings.autoUpdate),
+                autoUpdateIntervalSec: Math.round(autoUpdateIntervalMs / 1000),
                 lastUpdateCheck: lastAutoUpdateSummary,
                 dbMode: db.mode,
                 hub: {
@@ -397,6 +437,11 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
     });
 
     router.destroyLimiters = () => {
+        destroyed = true;
+        if (startupAutoUpdateTimer) {
+            clearTimeout(startupAutoUpdateTimer);
+            startupAutoUpdateTimer = null;
+        }
         clearInterval(autoUpdateTimer);
         adminLoginLimiter.destroy();
     };

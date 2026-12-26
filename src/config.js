@@ -47,7 +47,8 @@ function createConfig(overrides = {}) {
         loginRateIpWindowMs: (overrides.loginRateIpWindowSec ?? numEnv('LOGIN_RATE_IP_WINDOW_SEC', 300, 10)) * 1000,
 
         nodeStaleMs: (overrides.nodeStaleSec ?? numEnv('NODE_STALE_SEC', 95, 10)) * 1000,
-        autoUpdateIntervalMs: (overrides.autoUpdateIntervalSec ?? numEnv('AUTO_UPDATE_INTERVAL_SEC', 300, 15)) * 1000,
+        autoUpdateIntervalMs: (overrides.autoUpdateIntervalSec ?? numEnv('AUTO_UPDATE_INTERVAL_SEC', 60, 15)) * 1000,
+        autoUpdateStartupDelayMs: overrides.autoUpdateStartupDelayMs ?? ((overrides.autoUpdateStartupDelaySec ?? numEnv('AUTO_UPDATE_STARTUP_DELAY_SEC', 8, 0)) * 1000),
     };
 }
 

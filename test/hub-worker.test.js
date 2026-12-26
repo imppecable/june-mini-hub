@@ -537,6 +537,67 @@ test('Fleet Smart Auto-Update: returns "Update not available" without restarting
         assert.equal(app2.json.anyUpdated, false);
         assert.match(app2.json.message, /Update not available/i);
         assert.equal(g1.state.pulls, 1, 'Did not re-pull or restart a second time');
+
+        // 5) Heartbeat response syncs autoUpdate=true to workers & worker autonomous fallback applies updates
+        await w2.workerAgent.sendHeartbeat();
+        assert.equal(w2.workerAgent.getAutoUpdateState().enabled, true, 'Worker learned autoUpdate=true from Hub heartbeat');
+        g2.state.remoteSha = 'cccc333000000000';
+        g2.state.behind = 1;
+        const selfRes = await w2.workerAgent.runSelfAutoUpdateCheck({ force: true, scheduleRestart: false });
+        assert.equal(selfRes.updated, true, 'Worker autonomous fallback applied pending update without manual click');
+        assert.equal(g2.state.pulls, 1);
+
+        // 6) First-heartbeat auto-update after Hub restart/redeploy:
+        // Simulate a freshly restarted Hub with autoUpdate=true already persisted in DB;
+        // when an outdated worker sends its first heartbeat, Hub updates it AUTOMATICALLY (zero clicks)!
+        const dirW3 = fs.mkdtempSync(path.join(os.tmpdir(), 'june-upd-w3-'));
+        const hub2 = await startHubServer({
+            port: 0,
+            silent: true,
+            clusterSecret: 'upd-secret-123',
+            adminPassword: 'upd-admin-password',
+            autoUpdateIntervalSec: 3600,
+            autoUpdateStartupDelayMs: 60000,
+        });
+        let w3 = null;
+        try {
+            const hub2Url = `http://127.0.0.1:${hub2.port}`;
+            const g3 = makeFakeGitState({ initialSha: 'aaaa111000000000', remoteSha: 'dddd444000000000', behind: 1, depsChanged: false });
+            w3 = await startWorkerServer({
+                port: 0,
+                silent: true,
+                dataDir: dirW3,
+                nodeId: 'Node-Gamma',
+                coordinatorUrl: hub2Url,
+                clusterSecret: 'upd-secret-123',
+                bootSaved: false,
+                startHeartbeat: false,
+                updaterExecFile: g3.execFileImpl,
+                onUpdateExit: (code) => g3.state.exits.push(code),
+                socketFactory: () => ({ ev: new (require('events').EventEmitter)(), end() {} }),
+            });
+            w3.config.internalUrl = `http://127.0.0.1:${w3.port}`;
+            await hub2.db.updateSettings({ autoUpdate: true });
+            await w3.updater.readLocalVersion();
+            await w3.workerAgent.sendHeartbeat();
+            // Wait up to 2.5s for Hub's automatic first-heartbeat sweep to pull Node-Gamma with ZERO clicks!
+            const deadline = Date.now() + 2500;
+            while (g3.state.pulls < 1 && Date.now() < deadline) {
+                await new Promise((r) => setTimeout(r, 40));
+            }
+            assert.equal(g3.state.pulls, 1, 'Freshly deployed Hub auto-updated outdated worker on first heartbeat without manual click');
+            assert.equal(g3.state.sha, 'dddd444000000000');
+            // Wait for graceful restart exit callback (700ms delay)
+            const exitDeadline = Date.now() + 2500;
+            while (g3.state.exits.length < 1 && Date.now() < exitDeadline) {
+                await new Promise((r) => setTimeout(r, 40));
+            }
+            assert.equal(g3.state.exits.length, 1, 'Node-Gamma restarted cleanly exactly once');
+        } finally {
+            if (w3) await w3.stop();
+            await hub2.stop();
+            fs.rmSync(dirW3, { recursive: true, force: true });
+        }
     } finally {
         await w1.stop();
         await w2.stop();

@@ -81,9 +81,14 @@ async function createHubApp(overrides = {}) {
     app.get('/admin', sendHtml('admin.html'));
 
     // Internal Worker Heartbeat API + Public Pairing API + Owner Admin API.
-    const internalRouter = createInternalRouter({ auth, db });
+    const adminRouter = createAdminRouter({ config, auth, db, fetchImpl: overrides.fetchImpl, log });
+    const internalRouter = createInternalRouter({
+        config,
+        auth,
+        db,
+        onHeartbeat: (doc, settings) => adminRouter.onWorkerHeartbeat?.(doc, settings),
+    });
     const publicRouter = createPublicRouter({ config, auth, db, fetchImpl: overrides.fetchImpl });
-    const adminRouter = createAdminRouter({ config, auth, db, fetchImpl: overrides.fetchImpl });
     app.use(internalRouter);
     app.use(publicRouter);
     app.use(adminRouter);

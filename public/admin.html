@@ -103,6 +103,7 @@ th { color: var(--sub); font-size: 0.74rem; text-transform: uppercase; letter-sp
         <div>
           <h2 style="font-size:1rem;margin-bottom:3px">Fleet Auto-Update &amp; Restart</h2>
           <p style="color:var(--sub);font-size:0.8rem">Checks every online worker node via API before pulling — never restarts servers when no updates are available.</p>
+          <p id="autoUpdateMeta" style="color:var(--sub);font-size:0.75rem;margin-top:4px"></p>
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <label class="switch-lbl" title="Automatically check and restart outdated worker nodes once when new commits are pushed">
@@ -174,6 +175,17 @@ async function loadStats() {
   $('kDb').textContent = `${(d.dbMode || 'mem').toUpperCase()} · ${h.rssMB || 0} MB`;
   $('maintChk').checked = Boolean(d.maintenance);
   $('autoUpdateChk').checked = Boolean(d.autoUpdate);
+  const metaEl = $('autoUpdateMeta');
+  if (metaEl) {
+    const ivSec = Number(d.autoUpdateIntervalSec) || 60;
+    const lc = d.lastUpdateCheck;
+    const parts = [d.autoUpdate ? `Auto-Update ON (checks every ${ivSec}s + on deploy/heartbeat)` : 'Auto-Update OFF (manual only)'];
+    if (lc && lc.at) {
+      const agoSec = Math.max(0, Math.floor((Date.now() - Number(lc.at)) / 1000));
+      parts.push(`Last check ${fmtSec(agoSec)} ago: ${lc.message || lc.status || 'done'}`);
+    }
+    metaEl.textContent = parts.join(' · ');
+  }
 
   const nodes = d.nodes || [];
   $('nodeCount').textContent = String(nodes.length);
