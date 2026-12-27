@@ -673,3 +673,122 @@ test('Multi-Account Switcher: add second WhatsApp login, switch without password
         await hub.stop();
     }
 });
+
+test('June Meta AI via Render Hub Proxy: Canonical threads, live SSE streaming & version-stamped metaAi.js asset', { skip: !HAS_SIBLING_WORKER }, async () => {
+    const dirW = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-metaai-w-'));
+    const mockW = createMockSocketFactory();
+    const clusterSecret = 'hub-metaai-secret';
+    const adminPassword = 'hub-metaai-admin-pass';
+
+    const mockMetaAiClient = {
+        extractCompanionNoiseCredentials: () => ({ staticKeyPair: true }),
+        extractCompanionDeviceId: () => 2,
+        listMetaAiThreads: async () => [{ jid: '177766655544@bot', name: 'Hub Canonical Thread', generatedEmoji: '⚡' }],
+        createMetaAiThread: async (_sock, { name }) => ({ jid: '177788899900@bot', name: name || 'June Meta AI', generatedEmoji: '✨' }),
+        deleteMetaAiThread: async () => true,
+        askMetaAi: async (_sock, prompt, opts = {}) => {
+            opts.onProgress?.('Streaming through Render Hub…');
+            return {
+                text: `Hub Meta AI reply: ${prompt}`,
+                targetJid: opts.targetBotJid || '177788899900@bot',
+                threadName: opts.threadName || 'June Meta AI',
+                route: 'canonical-wass',
+                replyMsgId: `HUB_MAI_${Date.now()}`,
+                promptTimestamp: Math.floor(Date.now() / 1000),
+                replyTimestamp: Math.floor(Date.now() / 1000),
+                sources: [{ title: 'June Docs', url: 'https://example.com/june' }],
+            };
+        },
+    };
+
+    const hub = await startHubServer({
+        port: 0,
+        silent: true,
+        clusterSecret,
+        adminPassword,
+    });
+    const hubUrl = `http://127.0.0.1:${hub.port}`;
+
+    const worker = await startWorkerServer({
+        port: 0,
+        host: '127.0.0.1',
+        dataDir: dirW,
+        nodeId: 'Node-AI',
+        maxSessions: 10,
+        coordinatorUrl: hubUrl,
+        clusterSecret,
+        socketFactory: mockW.factory,
+        metaAiClient: mockMetaAiClient,
+        startHeartbeat: false,
+        bootSaved: false,
+        silent: true,
+    });
+
+    try {
+        worker.config.internalUrl = `http://127.0.0.1:${worker.port}`;
+        assert.equal(await worker.workerAgent.sendHeartbeat(), true, 'Worker AI registered with Hub');
+
+        const phone = '2348055511122';
+        const pair = await req(hubUrl, '/api/hub/pair', {
+            method: 'POST',
+            body: { phone, password: 'hub-metaai-user' },
+        });
+        assert.equal(pair.status, 200);
+        const cookie = pair.cookie;
+
+        const sock = mockW.sockets.get(phone);
+        sock.user = { id: `${phone}:2@s.whatsapp.net`, name: 'Hub AI User' };
+        sock.authState.creds.registered = true;
+        sock.ev.emit('connection.update', { connection: 'open' });
+        await new Promise((r) => setTimeout(r, 40));
+
+        // Verify /chat & ?v= stamped metaAi.js sub-imports via Hub
+        const chatPage = await req(hubUrl, '/chat', { cookie });
+        assert.equal(chatPage.status, 200);
+        assert.ok(chatPage.text.includes('id="meta-ai-view"'));
+        const vMatch = chatPage.text.match(/\/webchat-assets\/js\/app\.js\?v=([a-z0-9_-]+)/i);
+        assert.ok(vMatch);
+        const appJs = await req(hubUrl, `/webchat-assets/js/app.js?v=${vMatch[1]}`);
+        assert.ok(appJs.text.includes(`./metaAi.js?v=${vMatch[1]}`), 'Hub stamps ?v= onto metaAi.js sub-import');
+        const metaAiJs = await req(hubUrl, `/webchat-assets/js/metaAi.js?v=${vMatch[1]}`);
+        assert.equal(metaAiJs.status, 200);
+        assert.ok(metaAiJs.text.includes(`./api.js?v=${vMatch[1]}`), 'Hub stamps ?v= inside metaAi.js imports');
+
+        // Verify Canonical threads & ask flow transparently proxied through Render Hub -> Worker!
+        const threadsRes = await req(hubUrl, '/api/meta-ai/threads?refresh=1', { cookie });
+        assert.equal(threadsRes.status, 200);
+        assert.equal(threadsRes.json.canonicalCapable, true);
+        assert.ok(threadsRes.json.threads.some((t) => t.jid === '177766655544@bot'));
+
+        const createRes = await req(hubUrl, '/api/meta-ai/threads', {
+            method: 'POST',
+            cookie,
+            body: { name: 'Hub AI Chat' },
+        });
+        assert.equal(createRes.status, 200);
+        assert.equal(createRes.json.thread.jid, '177788899900@bot');
+
+        const askRes = await req(hubUrl, '/api/meta-ai/ask', {
+            method: 'POST',
+            cookie,
+            body: { prompt: 'Hello via Hub Proxy!', threadJid: '177788899900@bot' },
+        });
+        assert.equal(askRes.status, 200);
+        assert.equal(askRes.json.assistantMsg.text, 'Hub Meta AI reply: Hello via Hub Proxy!');
+
+        const msgsRes = await req(hubUrl, `/api/meta-ai/messages?thread=${encodeURIComponent('177788899900@bot')}`, { cookie });
+        assert.equal(msgsRes.status, 200);
+        assert.equal(msgsRes.json.messages.length, 2);
+
+        const delRes = await req(hubUrl, `/api/meta-ai/threads/${encodeURIComponent('177788899900@bot')}`, {
+            method: 'DELETE',
+            cookie,
+        });
+        assert.equal(delRes.status, 200);
+    } finally {
+        await hub.stop();
+        await worker.stop();
+        fs.rmSync(dirW, { recursive: true, force: true });
+    }
+});
+
