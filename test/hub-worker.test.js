@@ -279,6 +279,13 @@ test('End-to-End Hub <-> Workers: Heartbeat registration, Proxy Mode, Direct Mod
         assert.equal(stampedComposerJs.status, 200);
         assert.ok(stampedComposerJs.text.includes(`./modals.js?v=${vMatch[1]}`), 'composer.js rewrites relative ES module sub-imports with active ?v=');
 
+        // Verify Hub serves /sw.js at root with Service-Worker-Allowed: / for native Android & Desktop notifications
+        const swRes = await fetch(`${hubUrl}/sw.js`);
+        assert.equal(swRes.status, 200);
+        assert.equal(swRes.headers.get('service-worker-allowed'), '/');
+        const swJs = await swRes.text();
+        assert.ok(swJs.includes('notificationclick'), 'Hub /sw.js serves notificationclick service worker');
+
         const proxiedChats = await req(hubUrl, '/api/chats', { cookie: hubCookieP });
         assert.equal(proxiedChats.status, 200);
         assert.ok(proxiedChats.json.chats.some((c) => c.jid === '2348090002002@s.whatsapp.net'));
