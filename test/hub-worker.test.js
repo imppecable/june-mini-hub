@@ -615,3 +615,61 @@ test('Fleet Smart Auto-Update: returns "Update not available" without restarting
         fs.rmSync(dirW2, { recursive: true, force: true });
     }
 });
+
+test('Multi-Account Switcher: add second WhatsApp login, switch without password, reject unauthenticated phone & remove account', async () => {
+    const hub = await startHubServer({
+        port: 0,
+        silent: true,
+        clusterSecret: 'acct-secret',
+        adminPassword: 'acct-admin-password',
+    });
+    const hubUrl = `http://127.0.0.1:${hub.port}`;
+
+    try {
+        const phoneA = '2348158109977';
+        const phoneB = '2348091234567';
+        const phoneC = '2348011122233';
+        await hub.db.upsertUser({ phone: phoneA, password: 'pass-alpha', nodeId: 'Node-1' });
+        await hub.db.upsertUser({ phone: phoneB, password: 'pass-beta', nodeId: 'Node-1' });
+        await hub.db.upsertUser({ phone: phoneC, password: 'pass-gamma', nodeId: 'Node-1' });
+
+        // 1. Login Account A
+        const l1 = await req(hubUrl, '/api/hub/login', { method: 'POST', body: { phone: phoneA, password: 'pass-alpha' } });
+        assert.equal(l1.status, 200);
+        let jar = l1.cookie;
+
+        // 2. Add Account B (same browser jar!) -> keeps BOTH A and B, with B active
+        const l2 = await req(hubUrl, '/api/hub/login', { method: 'POST', cookie: jar, body: { phone: phoneB, password: 'pass-beta' } });
+        assert.equal(l2.status, 200);
+        jar = l2.cookie;
+
+        const list1 = await req(hubUrl, '/api/hub/accounts', { cookie: jar });
+        assert.equal(list1.status, 200);
+        assert.equal(list1.json.activePhone, phoneB);
+        assert.equal(list1.json.accounts.length, 2);
+        assert.ok(list1.json.accounts.some((a) => a.phone === phoneA && !a.active));
+        assert.ok(list1.json.accounts.some((a) => a.phone === phoneB && a.active));
+
+        // 3. Switch back to Account A without password -> succeeds
+        const swA = await req(hubUrl, '/api/hub/accounts/switch', { method: 'POST', cookie: jar, body: { phone: phoneA } });
+        assert.equal(swA.status, 200);
+        assert.equal(swA.json.phone, phoneA);
+        jar = swA.cookie;
+        const stAfterA = await req(hubUrl, '/api/hub/status', { cookie: jar });
+        assert.equal(stAfterA.json.loggedInPhone, phoneA);
+
+        // 4. Attempting to switch to Account C (never signed in on this browser) -> 401
+        const swC = await req(hubUrl, '/api/hub/accounts/switch', { method: 'POST', cookie: jar, body: { phone: phoneC } });
+        assert.equal(swC.status, 401);
+
+        // 5. Remove Account B -> only Account A remains
+        const rmB = await req(hubUrl, '/api/hub/accounts/remove', { method: 'POST', cookie: jar, body: { phone: phoneB } });
+        assert.equal(rmB.status, 200);
+        jar = rmB.cookie;
+        const list2 = await req(hubUrl, '/api/hub/accounts', { cookie: jar });
+        assert.equal(list2.json.accounts.length, 1);
+        assert.equal(list2.json.accounts[0].phone, phoneA);
+    } finally {
+        await hub.stop();
+    }
+});

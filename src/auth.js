@@ -3,9 +3,11 @@
 const crypto = require('crypto');
 
 const USER_COOKIE = 'june_hub_session';
+const ACCOUNTS_COOKIE = 'june_hub_accounts';
 const ADMIN_COOKIE = 'june_hub_admin';
 const USER_TTL_MS = 7 * 24 * 60 * 60 * 1000;  // 7 days
 const ADMIN_TTL_MS = 12 * 60 * 60 * 1000;     // 12 hours
+const MAX_SAVED_ACCOUNTS = 5;
 
 function normalizePhone(input) {
     return String(input || '').replace(/[^0-9]/g, '');
@@ -76,24 +78,92 @@ function createAuthHelper(config) {
         return `HttpOnly; SameSite=Lax; Path=/${isHttps ? '; Secure' : ''}`;
     }
 
-    function issueUserCookie(req, res, rawPhone) {
-        const phone = normalizePhone(rawPhone);
-        const exp = Date.now() + USER_TTL_MS;
-        const jti = crypto.randomBytes(10).toString('hex');
-        const signed = sign(`u:${phone}:${exp}:${jti}`);
-        res.append('Set-Cookie', `${USER_COOKIE}=${encodeURIComponent(signed)}; ${cookieFlags(req)}; Max-Age=${Math.floor(USER_TTL_MS / 1000)}`);
-        return signed;
-    }
-
-    function readUserCookie(req) {
-        const raw = parseCookies(req)[USER_COOKIE];
+    function parseUserToken(raw) {
         const payload = verify(raw);
         if (!payload || !payload.startsWith('u:')) return null;
         const [, phone, expStr, jti] = payload.split(':');
         const exp = Number(expStr);
         if (!isValidPhone(phone) || !Number.isFinite(exp) || exp <= Date.now()) return null;
         if (jti && revokedTokens.has(jti)) return null;
-        return { phone, exp, jti };
+        return { phone, exp, jti, token: raw };
+    }
+
+    function readUserCookie(req) {
+        const raw = parseCookies(req)[USER_COOKIE];
+        const parsed = parseUserToken(raw);
+        if (!parsed) return null;
+        return { phone: parsed.phone, exp: parsed.exp, jti: parsed.jti };
+    }
+
+    function readAccountCookies(req) {
+        const cookies = parseCookies(req);
+        const byPhone = new Map();
+        const rawVault = cookies[ACCOUNTS_COOKIE];
+        if (rawVault && typeof rawVault === 'string') {
+            for (const part of rawVault.split('|')) {
+                const parsed = parseUserToken(part.trim());
+                if (parsed) byPhone.set(parsed.phone, parsed);
+            }
+        }
+        const activeParsed = parseUserToken(cookies[USER_COOKIE]);
+        if (activeParsed && !byPhone.has(activeParsed.phone)) {
+            byPhone.set(activeParsed.phone, activeParsed);
+        }
+        const accounts = Array.from(byPhone.values()).slice(-MAX_SAVED_ACCOUNTS);
+        return {
+            activePhone: activeParsed?.phone || null,
+            accounts,
+        };
+    }
+
+    function writeAccountsCookie(req, res, entries) {
+        const trimmed = entries.slice(-MAX_SAVED_ACCOUNTS);
+        if (!trimmed.length) {
+            res.append('Set-Cookie', `${ACCOUNTS_COOKIE}=; ${cookieFlags(req)}; Max-Age=0`);
+            return;
+        }
+        const joined = trimmed.map((e) => e.token).join('|');
+        res.append('Set-Cookie', `${ACCOUNTS_COOKIE}=${encodeURIComponent(joined)}; ${cookieFlags(req)}; Max-Age=${Math.floor(USER_TTL_MS / 1000)}`);
+    }
+
+    function issueUserCookie(req, res, rawPhone) {
+        const phone = normalizePhone(rawPhone);
+        const exp = Date.now() + USER_TTL_MS;
+        const jti = crypto.randomBytes(10).toString('hex');
+        const signed = sign(`u:${phone}:${exp}:${jti}`);
+        res.append('Set-Cookie', `${USER_COOKIE}=${encodeURIComponent(signed)}; ${cookieFlags(req)}; Max-Age=${Math.floor(USER_TTL_MS / 1000)}`);
+
+        const { accounts } = readAccountCookies(req);
+        const next = accounts.filter((a) => a.phone !== phone);
+        next.push({ phone, exp, jti, token: signed });
+        writeAccountsCookie(req, res, next);
+        return signed;
+    }
+
+    function switchUserAccount(req, res, rawPhone) {
+        const phone = normalizePhone(rawPhone);
+        if (!isValidPhone(phone)) return null;
+        const { accounts } = readAccountCookies(req);
+        const found = accounts.find((a) => a.phone === phone);
+        if (!found) return null;
+        issueUserCookie(req, res, phone);
+        return { phone };
+    }
+
+    function removeUserAccount(req, res, rawPhone) {
+        const phone = normalizePhone(rawPhone);
+        const { activePhone, accounts } = readAccountCookies(req);
+        const target = accounts.find((a) => a.phone === phone);
+        if (target?.jti) {
+            revokedTokens.add(target.jti);
+            if (revokedTokens.size > 5000) revokedTokens.delete(revokedTokens.values().next().value);
+        }
+        const remaining = accounts.filter((a) => a.phone !== phone);
+        if (activePhone === phone) {
+            res.append('Set-Cookie', `${USER_COOKIE}=; ${cookieFlags(req)}; Max-Age=0`);
+        }
+        writeAccountsCookie(req, res, remaining);
+        return { removed: Boolean(target), activeCleared: activePhone === phone, remainingPhones: remaining.map((a) => a.phone) };
     }
 
     function revokeUserCookie(req, res) {
@@ -103,6 +173,11 @@ function createAuthHelper(config) {
             if (revokedTokens.size > 5000) revokedTokens.delete(revokedTokens.values().next().value);
         }
         res.append('Set-Cookie', `${USER_COOKIE}=; ${cookieFlags(req)}; Max-Age=0`);
+        if (cur?.phone) {
+            const { accounts } = readAccountCookies(req);
+            const remaining = accounts.filter((a) => a.phone !== cur.phone);
+            writeAccountsCookie(req, res, remaining);
+        }
     }
 
     function issueAdminCookie(req, res) {
@@ -162,6 +237,9 @@ function createAuthHelper(config) {
         verifyPasswordHash,
         issueUserCookie,
         readUserCookie,
+        readAccountCookies,
+        switchUserAccount,
+        removeUserAccount,
         revokeUserCookie,
         issueAdminCookie,
         isAdminRequest,

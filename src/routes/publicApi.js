@@ -342,6 +342,51 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
         res.json({ ok: true });
     });
 
+    // Multi-Account Switcher: list, switch, and remove signed-in WhatsApp accounts on this browser
+    router.get('/api/hub/accounts', (req, res) => {
+        const { activePhone, accounts } = auth.readAccountCookies(req);
+        res.json({
+            ok: true,
+            activePhone,
+            accounts: accounts.map((a) => ({
+                phone: a.phone,
+                active: a.phone === activePhone,
+            })),
+        });
+    });
+
+    router.post('/api/hub/accounts/switch', json, async (req, res) => {
+        try {
+            const phone = normalizePhone(req.body?.phone || req.body?.number);
+            if (!isValidPhone(phone)) {
+                return res.status(400).json({ ok: false, error: 'Invalid WhatsApp number.' });
+            }
+            const switched = auth.switchUserAccount(req, res, phone);
+            if (!switched) {
+                return res.status(401).json({ ok: false, error: 'Account is not signed in on this browser. Sign in with password first.' });
+            }
+            const node = await db.findNodeForPhone(phone);
+            return res.json({
+                ok: true,
+                phone,
+                nodeId: node?.nodeId || null,
+                routingMode: node?.routingMode || 'proxy',
+                webUrl: resolveWebUrl(node, phone),
+            });
+        } catch (err) {
+            res.status(500).json({ ok: false, error: err?.message || 'Could not switch account' });
+        }
+    });
+
+    router.post('/api/hub/accounts/remove', json, (req, res) => {
+        const phone = normalizePhone(req.body?.phone || req.body?.number);
+        if (!isValidPhone(phone)) {
+            return res.status(400).json({ ok: false, error: 'Invalid WhatsApp number.' });
+        }
+        const result = auth.removeUserAccount(req, res, phone);
+        res.json({ ok: true, ...result });
+    });
+
     router.destroyLimiters = () => {
         try { clearInterval(qrSweep); } catch (_) {}
         pairIpLimiter.destroy();
