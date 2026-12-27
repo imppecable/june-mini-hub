@@ -32,11 +32,31 @@ async function createHubApp(overrides = {}) {
 
     // Serve static June Web CSS/JS directly from Render (fast CDN edge, zero VPS hops!).
     if (fs.existsSync(WEBCHAT_ASSETS_DIR)) {
+        // Stamp relative ES module sub-imports (`from './composer.js'`) with the active `?v=`
+        // version token so mobile browsers NEVER mix new HTML with cached old JS sub-modules.
+        app.get('/webchat-assets/js/:file', (req, res, next) => {
+            const file = String(req.params.file || '');
+            if (!/^[a-zA-Z0-9._-]+\.js$/.test(file)) return next();
+            const fullPath = path.join(WEBCHAT_ASSETS_DIR, 'js', file);
+            fs.readFile(fullPath, 'utf8', (err, code) => {
+                if (err) return next();
+                const ver = typeof req.query.v === 'string' && /^[a-z0-9_-]{1,32}$/i.test(req.query.v)
+                    ? req.query.v
+                    : HUB_ASSET_VERSION;
+                const stamped = code.replace(
+                    /(from\s+['"]\.\/[^"'?]+\.js)(['"])/g,
+                    `$1?v=${ver}$2`
+                );
+                res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+                res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+                return res.send(stamped);
+            });
+        });
         app.use('/webchat-assets', express.static(WEBCHAT_ASSETS_DIR, {
             etag: true,
             maxAge: 0,
             index: false,
-            setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+            setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache, must-revalidate'),
         }));
         const ROOT_ICON_FILES = new Map([
             ['/favicon.ico', ['favicon.ico', 'image/x-icon']],

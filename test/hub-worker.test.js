@@ -269,6 +269,15 @@ test('End-to-End Hub <-> Workers: Heartbeat registration, Proxy Mode, Direct Mod
         const proxiedChatPage = await req(hubUrl, '/chat', { cookie: hubCookieP });
         assert.equal(proxiedChatPage.status, 200);
         assert.ok(proxiedChatPage.text.includes('/webchat-assets/'), 'proxied June Web HTML served through Hub');
+        // Verify ES module sub-imports inherit the exact ?v= version stamp so mobile browsers never run stale JS modules!
+        const vMatch = proxiedChatPage.text.match(/\/webchat-assets\/js\/app\.js\?v=([a-z0-9_-]+)/i);
+        assert.ok(vMatch, '/chat stamps ?v= version on app.js');
+        const stampedAppJs = await req(hubUrl, `/webchat-assets/js/app.js?v=${vMatch[1]}`);
+        assert.equal(stampedAppJs.status, 200);
+        assert.ok(stampedAppJs.text.includes(`./composer.js?v=${vMatch[1]}`), 'app.js rewrites relative ES module sub-imports with active ?v=');
+        const stampedComposerJs = await req(hubUrl, `/webchat-assets/js/composer.js?v=${vMatch[1]}`);
+        assert.equal(stampedComposerJs.status, 200);
+        assert.ok(stampedComposerJs.text.includes(`./modals.js?v=${vMatch[1]}`), 'composer.js rewrites relative ES module sub-imports with active ?v=');
 
         const proxiedChats = await req(hubUrl, '/api/chats', { cookie: hubCookieP });
         assert.equal(proxiedChats.status, 200);
