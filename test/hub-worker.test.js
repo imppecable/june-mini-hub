@@ -854,10 +854,14 @@ test('6) Hub -> Worker Authenticated /ws/call WebSocket Tunnel & voip.js Asset S
         sock.ev.emit('connection.update', { connection: 'open' });
         await new Promise((r) => setTimeout(r, 50));
 
-        // 1) Hub serves /chat with VoIP popup + stamps ?v= onto voip.js
+        // 1) Hub serves /chat with VoIP popup, clean header (no #head-search), Updates dot, monochrome badge & stamps ?v= onto voip.js
         const chatPage = await req(hubUrl, '/chat', { cookie });
         assert.equal(chatPage.status, 200);
         assert.ok(chatPage.text.includes('id="voip-incoming-popup"'), 'Hub /chat includes incoming call popup');
+        assert.ok(!chatPage.text.includes('id="head-search"'), 'Hub /chat removes #head-search toggle from chat header');
+        assert.ok(chatPage.text.includes('class="rail-dot" id="updates-badge"'), 'Hub /chat uses medium dot (.rail-dot) for #updates-badge');
+        const badgeRes = await req(hubUrl, '/badge-96.png');
+        assert.equal(badgeRes.status, 200, 'Hub serves /badge-96.png monochrome notification badge');
         const vMatch = chatPage.text.match(/\/webchat-assets\/js\/app\.js\?v=([a-z0-9_-]+)/i);
         assert.ok(vMatch);
         const appJs = await req(hubUrl, `/webchat-assets/js/app.js?v=${vMatch[1]}`);

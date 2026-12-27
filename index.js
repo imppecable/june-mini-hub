@@ -65,6 +65,7 @@ async function createHubApp(overrides = {}) {
             ['/apple-touch-icon.png', ['apple-touch-icon.png', 'image/png']],
             ['/icon-192.png', ['icon-192.png', 'image/png']],
             ['/icon-512.png', ['icon-512.png', 'image/png']],
+            ['/badge-96.png', ['badge-96.png', 'image/png']],
             ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
         ]);
         for (const [routePath, [fileName, contentType]] of ROOT_ICON_FILES.entries()) {
