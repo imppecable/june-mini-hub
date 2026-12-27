@@ -86,4 +86,98 @@ function proxyToWorker(req, res, { targetBaseUrl, tenantPhone, clusterSecret }) 
     req.pipe(upstreamReq);
 }
 
-module.exports = { proxyToWorker };
+// Raw WebSocket upgrade reverse proxy from Render Hub -> Worker Node (used by /ws/call
+// for real-time 2-way voice/video calling over Render's native HTTPS wss://).
+function proxyWsToWorker(req, clientSocket, head, { targetBaseUrl, tenantPhone, clusterSecret }) {
+    const abort = (code, text) => {
+        try {
+            if (!clientSocket.destroyed) {
+                clientSocket.end(`HTTP/1.1 ${code} ${text}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+            }
+        } catch (_) {}
+    };
+
+    let target;
+    try {
+        target = new URL(req.url || '/ws/call', targetBaseUrl);
+    } catch (_) {
+        return abort(502, 'Bad Gateway');
+    }
+
+    const isHttps = target.protocol === 'https:';
+    const transport = isHttps ? https : http;
+
+    const outHeaders = {
+        connection: 'Upgrade',
+        upgrade: req.headers.upgrade || 'websocket',
+        'x-tenant-phone': String(tenantPhone),
+        'x-forwarded-host': req.headers.host || '',
+        'x-forwarded-proto': req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http',
+    };
+    if (clusterSecret) outHeaders['x-cluster-secret'] = String(clusterSecret);
+
+    for (const key of [
+        'sec-websocket-key',
+        'sec-websocket-version',
+        'sec-websocket-protocol',
+        'sec-websocket-extensions',
+        'origin',
+        'user-agent',
+    ]) {
+        if (req.headers[key] != null) outHeaders[key] = req.headers[key];
+    }
+
+    const upstreamReq = transport.request({
+        hostname: target.hostname,
+        port: target.port || (isHttps ? 443 : 80),
+        path: `${target.pathname}${target.search}`,
+        method: 'GET',
+        headers: outHeaders,
+    });
+
+    upstreamReq.on('upgrade', (upstreamRes, upstreamSocket, upstreamHead) => {
+        let statusLine = `HTTP/1.1 ${upstreamRes.statusCode || 101} ${upstreamRes.statusMessage || 'Switching Protocols'}\r\n`;
+        for (let i = 0; i < (upstreamRes.rawHeaders || []).length; i += 2) {
+            const k = upstreamRes.rawHeaders[i];
+            const v = upstreamRes.rawHeaders[i + 1];
+            if (k.toLowerCase() === 'set-cookie') continue;
+            statusLine += `${k}: ${v}\r\n`;
+        }
+        statusLine += '\r\n';
+        try {
+            clientSocket.write(statusLine);
+            if (upstreamHead && upstreamHead.length) clientSocket.write(upstreamHead);
+            if (head && head.length) upstreamSocket.write(head);
+            upstreamSocket.setNoDelay?.(true);
+            clientSocket.setNoDelay?.(true);
+            upstreamSocket.pipe(clientSocket);
+            clientSocket.pipe(upstreamSocket);
+        } catch (_) {
+            try { upstreamSocket.destroy(); } catch (__) {}
+            try { clientSocket.destroy(); } catch (__) {}
+            return;
+        }
+        const closeBoth = () => {
+            if (!upstreamSocket.destroyed) upstreamSocket.destroy();
+            if (!clientSocket.destroyed) clientSocket.destroy();
+        };
+        upstreamSocket.on('error', closeBoth);
+        upstreamSocket.on('close', closeBoth);
+        clientSocket.on('error', closeBoth);
+        clientSocket.on('close', closeBoth);
+    });
+
+    upstreamReq.on('response', (upstreamRes) => {
+        abort(upstreamRes.statusCode || 502, upstreamRes.statusMessage || 'Bad Gateway');
+        try { upstreamRes.resume(); } catch (_) {}
+    });
+
+    upstreamReq.on('error', () => abort(502, 'Bad Gateway'));
+    clientSocket.on('error', () => {
+        try { upstreamReq.destroy(); } catch (_) {}
+    });
+
+    upstreamReq.end();
+}
+
+module.exports = { proxyToWorker, proxyWsToWorker };

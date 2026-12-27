@@ -10,7 +10,7 @@ const express = require('express');
 const { createConfig } = require('./src/config');
 const { createAuthHelper } = require('./src/auth');
 const { createHubDb } = require('./src/db');
-const { proxyToWorker } = require('./src/proxy');
+const { proxyToWorker, proxyWsToWorker } = require('./src/proxy');
 const { createInternalRouter } = require('./src/routes/internalApi');
 const { createPublicRouter } = require('./src/routes/publicApi');
 const { createAdminRouter } = require('./src/routes/adminApi');
@@ -200,6 +200,36 @@ async function startHubServer(overrides = {}) {
     const ctx = await createHubApp(overrides);
     const server = http.createServer(ctx.app);
 
+    const upgradeSockets = new Set();
+
+    // Authenticated WebSocket proxy (/ws/call) for live WhatsApp Web voice/video calls.
+    server.on('upgrade', async (req, socket, head) => {
+        upgradeSockets.add(socket);
+        socket.once('close', () => upgradeSockets.delete(socket));
+        const rejectWs = (code, text) => {
+            try {
+                if (!socket.destroyed) {
+                    socket.end(`HTTP/1.1 ${code} ${text}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+                }
+            } catch (_) {}
+        };
+        try {
+            const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+            if (pathname !== '/ws/call') return rejectWs(404, 'Not Found');
+            const userSess = ctx.auth.readUserCookie(req);
+            if (!userSess) return rejectWs(401, 'Unauthorized');
+            const node = await ctx.db.findNodeForPhone(userSess.phone);
+            if (!node || !node.internalUrl) return rejectWs(503, 'Service Unavailable');
+            proxyWsToWorker(req, socket, head, {
+                targetBaseUrl: node.internalUrl,
+                tenantPhone: userSess.phone,
+                clusterSecret: ctx.config.clusterSecret,
+            });
+        } catch (_) {
+            rejectWs(500, 'Internal Server Error');
+        }
+    });
+
     await new Promise((resolve, reject) => {
         server.once('error', reject);
         server.listen(ctx.config.port, ctx.config.host, resolve);
@@ -222,7 +252,13 @@ async function startHubServer(overrides = {}) {
     }
 
     async function stop() {
-        await new Promise((resolve) => server.close(() => resolve()));
+        const closing = new Promise((resolve) => server.close(() => resolve()));
+        for (const s of upgradeSockets) {
+            try { s.destroy(); } catch (_) {}
+        }
+        upgradeSockets.clear();
+        server.closeAllConnections?.();
+        await closing;
         await ctx.close();
     }
 

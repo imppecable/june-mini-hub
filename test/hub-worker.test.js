@@ -799,3 +799,102 @@ test('June Meta AI via Render Hub Proxy: Canonical threads, live SSE streaming &
     }
 });
 
+test('6) Hub -> Worker Authenticated /ws/call WebSocket Tunnel & voip.js Asset Stamping', async () => {
+    const dirW = fs.mkdtempSync(path.join(os.tmpdir(), 'june-hub-voip-'));
+    const mockW = createMockSocketFactory();
+    const clusterSecret = 'ws-call-tunnel-secret';
+    const adminPassword = 'hub-admin-ws-call';
+
+    const hub = await startHubServer({
+        host: '127.0.0.1',
+        port: 0,
+        silent: true,
+        clusterSecret,
+        adminPassword,
+    });
+    const hubUrl = `http://127.0.0.1:${hub.port}`;
+
+    const worker = await startWorkerServer({
+        port: 0,
+        host: '127.0.0.1',
+        dataDir: dirW,
+        nodeId: 'Node-Call',
+        maxSessions: 10,
+        coordinatorUrl: hubUrl,
+        clusterSecret,
+        socketFactory: mockW.factory,
+        startHeartbeat: false,
+        bootSaved: false,
+        silent: true,
+    });
+
+    const wsMod = (() => {
+        const { createRequire } = require('module');
+        const workerEntry = require.resolve('../../june-mini-web/index.js');
+        const reqW = createRequire(workerEntry);
+        try { return reqW('ws'); } catch (_) {}
+        return createRequire(reqW.resolve('@whiskeysockets/baileys'))('ws');
+    })();
+
+    try {
+        worker.config.internalUrl = `http://127.0.0.1:${worker.port}`;
+        assert.equal(await worker.workerAgent.sendHeartbeat(), true, 'Worker Call node registered with Hub');
+
+        const phone = '2348099988877';
+        const pair = await req(hubUrl, '/api/hub/pair', {
+            method: 'POST',
+            body: { phone, password: 'hub-voip-user' },
+        });
+        assert.equal(pair.status, 200);
+        const cookie = pair.cookie;
+
+        const sock = mockW.sockets.get(phone);
+        sock.user = { id: `${phone}:1@s.whatsapp.net`, name: 'Hub VoIP User' };
+        sock.authState.creds.registered = true;
+        sock.ev.emit('connection.update', { connection: 'open' });
+        await new Promise((r) => setTimeout(r, 50));
+
+        // 1) Hub serves /chat with VoIP popup + stamps ?v= onto voip.js
+        const chatPage = await req(hubUrl, '/chat', { cookie });
+        assert.equal(chatPage.status, 200);
+        assert.ok(chatPage.text.includes('id="voip-incoming-popup"'), 'Hub /chat includes incoming call popup');
+        const vMatch = chatPage.text.match(/\/webchat-assets\/js\/app\.js\?v=([a-z0-9_-]+)/i);
+        assert.ok(vMatch);
+        const appJs = await req(hubUrl, `/webchat-assets/js/app.js?v=${vMatch[1]}`);
+        assert.ok(appJs.text.includes(`./voip.js?v=${vMatch[1]}`), 'Hub stamps ?v= onto voip.js import');
+        const voipJs = await req(hubUrl, `/webchat-assets/js/voip.js?v=${vMatch[1]}`);
+        assert.equal(voipJs.status, 200);
+
+        // 2) Unauthenticated /ws/call on Hub rejected with 401
+        await new Promise((resolve) => {
+            const bad = new wsMod.WebSocket(`ws://127.0.0.1:${hub.port}/ws/call`);
+            bad.on('unexpected-response', (_r, res) => {
+                assert.equal(res.statusCode, 401);
+                resolve();
+            });
+            bad.on('error', () => {});
+        });
+
+        // 3) Authenticated /ws/call tunnels cleanly from Hub -> Worker & exchanges JSON frames!
+        const received = [];
+        const ws = await new Promise((resolve, reject) => {
+            const client = new wsMod.WebSocket(`ws://127.0.0.1:${hub.port}/ws/call`, {
+                headers: { cookie },
+            });
+            client.on('message', (d) => received.push(JSON.parse(d.toString('utf8'))));
+            client.on('open', () => resolve(client));
+            client.on('error', reject);
+        });
+        ws.send(JSON.stringify({ type: 'ping' }));
+        await new Promise((r) => setTimeout(r, 120));
+
+        assert.ok(received.some((m) => m.type === 'voip_state'), 'Received initial voip_state through Hub WS proxy');
+        assert.ok(received.some((m) => m.type === 'pong'), 'Received pong through Hub WS proxy');
+        ws.close();
+    } finally {
+        await hub.stop();
+        await worker.stop();
+        fs.rmSync(dirW, { recursive: true, force: true });
+    }
+});
+
