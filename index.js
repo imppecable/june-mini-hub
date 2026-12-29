@@ -29,6 +29,12 @@ async function createHubApp(overrides = {}) {
     const app = express();
     if (config.trustProxy) app.set('trust proxy', 1);
     app.disable('x-powered-by');
+    app.use((_req, res, next) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Frame-Options', 'DENY');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        next();
+    });
 
     // Serve static June Web CSS/JS directly from Render (fast CDN edge, zero VPS hops!).
     if (fs.existsSync(WEBCHAT_ASSETS_DIR)) {

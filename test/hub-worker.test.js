@@ -97,6 +97,9 @@ test('Standalone Hub: Health, Heartbeat Secret Auth, Admin Login & Maintenance M
         const h = await req(base, '/health');
         assert.equal(h.status, 200);
         assert.equal(h.json.role, 'coordinator');
+        assert.equal(h.headers.get('x-content-type-options'), 'nosniff');
+        assert.equal(h.headers.get('x-frame-options'), 'DENY');
+        assert.equal(h.headers.get('referrer-policy'), 'no-referrer');
 
         // Heartbeat without secret rejected (403)
         const badHb = await req(base, '/internal/heartbeat', {
