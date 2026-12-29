@@ -98,6 +98,20 @@ th { color: var(--sub); font-size: 0.74rem; text-transform: uppercase; letter-sp
       <button class="btn primary" id="saveMaintBtn" type="button">Save Global Setting</button>
     </div>
 
+    <div class="card">
+      <h2 style="font-size:1rem;margin-bottom:3px">WhatsApp Channel Link</h2>
+      <p style="color:var(--sub);font-size:0.8rem;margin-bottom:10px">
+        Shows a <strong>Join Channel</strong> button on the home page and login page. Leave empty to hide it.
+        Overrides the <code>WHATSAPP_CHANNEL_URL</code> environment variable.
+      </p>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <input id="channelUrlInput" type="url" placeholder="https://whatsapp.com/channel/xxxxxxxxxxxxxx"
+               style="flex:1;min-width:260px;padding:9px 12px;border-radius:10px;border:1px solid var(--border,#2a3a37);background:var(--input-bg,#0f1a18);color:inherit;font-size:0.85rem">
+        <button class="btn primary" id="saveChannelBtn" type="button">Save Channel Link</button>
+      </div>
+      <div id="channelSaveMsg" style="font-size:0.78rem;margin-top:8px;color:var(--sub)"></div>
+    </div>
+
     <div class="card" id="fleetUpdateCard">
       <div class="switch-row">
         <div>
@@ -175,6 +189,8 @@ async function loadStats() {
   $('kDb').textContent = `${(d.dbMode || 'mem').toUpperCase()} · ${h.rssMB || 0} MB`;
   $('maintChk').checked = Boolean(d.maintenance);
   $('autoUpdateChk').checked = Boolean(d.autoUpdate);
+  const chEl = $('channelUrlInput');
+  if (chEl && document.activeElement !== chEl) chEl.value = String(d.whatsappChannelUrl || '');
   const metaEl = $('autoUpdateMeta');
   if (metaEl) {
     const ivSec = Number(d.autoUpdateIntervalSec) || 60;
@@ -346,6 +362,36 @@ async function runApplyUpdates(nodeId = '') {
 
 $('checkUpdatesBtn').addEventListener('click', () => runCheckUpdates());
 $('applyUpdatesBtn').addEventListener('click', () => runApplyUpdates(''));
+
+$('saveChannelBtn').addEventListener('click', async () => {
+  const btn = $('saveChannelBtn');
+  const msg = $('channelSaveMsg');
+  const url = $('channelUrlInput').value.trim();
+  if (url && !/^https?:\/\//i.test(url)) {
+    msg.textContent = '⚠️ Link must start with http:// or https://';
+    msg.style.color = '#ff8b8b';
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+  try {
+    const r = await fetch('/api/admin/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ whatsappChannelUrl: url }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || 'Save failed');
+    msg.textContent = url ? '✅ Saved — the Join Channel button is now live.' : '✅ Cleared — the button is now hidden.';
+    msg.style.color = '';
+  } catch (e) {
+    msg.textContent = `❌ ${e.message}`;
+    msg.style.color = '#ff8b8b';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Save Channel Link';
+  }
+});
 
 $('autoUpdateChk').addEventListener('change', async () => {
   const enabled = $('autoUpdateChk').checked;

@@ -197,6 +197,28 @@ body.light .wire { stroke: rgba(13, 38, 32, 0.2); }
 .pill-link.primary:hover {
   box-shadow: 0 10px 24px rgba(0, 168, 132, 0.4);
 }
+.pill-link.channel {
+  background: linear-gradient(135deg, #25d366, #128c7e);
+  border-color: rgba(37, 211, 102, 0.4);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(37, 211, 102, 0.26);
+}
+.pill-link.channel:hover {
+  box-shadow: 0 10px 24px rgba(37, 211, 102, 0.4);
+}
+.pill-link.channel svg { width: 15px; height: 15px; flex: none; }
+.hero-channel-cta {
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+}
+.hero-channel-cta .pill-link.channel {
+  padding: 11px 22px;
+  font-size: 0.92rem;
+  gap: 8px;
+}
+.hero-channel-cta .pill-link.channel svg { width: 17px; height: 17px; }
+[hidden] { display: none !important; }
 .icon-btn {
   width: 36px;
   height: 36px;
@@ -720,6 +742,10 @@ body.light .pwd-note code { background: rgba(13, 38, 32, 0.08); }
 <div class="topbar">
   <div class="brand-pill"><span class="dot-live"></span><span id="brandTitle">June Mini Web</span></div>
   <div class="top-actions">
+    <a class="pill-link channel" id="joinChannelBtnTop" href="#" target="_blank" rel="noopener" hidden>
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.06L2 22l5.06-1.38A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-3 .82.8-2.93-.2-.3A8.2 8.2 0 1 1 12 20.2z"/><path d="M17.4 14.4c-.29-.15-1.7-.84-1.96-.93-.26-.1-.45-.15-.64.15-.19.29-.74.93-.9 1.12-.17.19-.33.21-.62.07a8 8 0 0 1-2.36-1.46 8.9 8.9 0 0 1-1.63-2.03c-.17-.29-.02-.45.13-.6.13-.13.29-.34.43-.51.15-.17.2-.29.29-.48.1-.19.05-.36-.02-.51-.07-.15-.64-1.55-.88-2.12-.23-.55-.47-.48-.64-.49h-.55c-.19 0-.5.07-.76.36-.26.29-1 .97-1 2.37s1.02 2.75 1.16 2.94c.15.19 2 3.06 4.86 4.29.68.29 1.21.47 1.62.6.68.22 1.3.19 1.79.12.55-.08 1.7-.7 1.94-1.37.24-.67.24-1.25.17-1.37-.07-.12-.26-.19-.55-.34z"/></svg>
+      Join Channel
+    </a>
     <a class="pill-link primary" id="openWebBtn" href="/login">June Web Login</a>
     <button class="icon-btn active-snow" id="snowBtn" type="button" title="Toggle snowfall" aria-label="Toggle snowfall">❄</button>
     <button class="icon-btn" id="themeBtn" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
@@ -755,6 +781,13 @@ body.light .pwd-note code { background: rgba(13, 38, 32, 0.08); }
       <span class="fpill"><span class="fdot"></span>Private Web Inbox</span>
       <span class="fpill gold"><span class="fdot"></span>Voice &amp; Video Calls</span>
       <span class="fpill berry"><span class="fdot"></span>June Meta AI</span>
+    </div>
+
+    <div class="hero-channel-cta" id="heroChannelCta" hidden>
+      <a class="pill-link channel" id="joinChannelBtnHero" href="#" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.06L2 22l5.06-1.38A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-3 .82.8-2.93-.2-.3A8.2 8.2 0 1 1 12 20.2z"/><path d="M17.4 14.4c-.29-.15-1.7-.84-1.96-.93-.26-.1-.45-.15-.64.15-.19.29-.74.93-.9 1.12-.17.19-.33.21-.62.07a8 8 0 0 1-2.36-1.46 8.9 8.9 0 0 1-1.63-2.03c-.17-.29-.02-.45.13-.6.13-.13.29-.34.43-.51.15-.17.2-.29.29-.48.1-.19.05-.36-.02-.51-.07-.15-.64-1.55-.88-2.12-.23-.55-.47-.48-.64-.49h-.55c-.19 0-.5.07-.76.36-.26.29-1 .97-1 2.37s1.02 2.75 1.16 2.94c.15.19 2 3.06 4.86 4.29.68.29 1.21.47 1.62.6.68.22 1.3.19 1.79.12.55-.08 1.7-.7 1.94-1.37.24-.67.24-1.25.17-1.37-.07-.12-.26-.19-.55-.34z"/></svg>
+        Follow Our WhatsApp Channel
+      </a>
     </div>
   </div>
 
@@ -1033,6 +1066,21 @@ async function refreshStatus() {
     $('statNodes').textContent = `${d.onlineNodes}/${d.totalNodes}`;
     $('statFree').textContent = String(d.freeSlots);
     $('maintOverlay').classList.toggle('show', Boolean(d.maintenance));
+
+    // "Join Channel" — only shown when WHATSAPP_CHANNEL_URL is configured
+    const channelUrl = String(d.whatsappChannelUrl || '').trim();
+    const topBtn = $('joinChannelBtnTop');
+    const heroCta = $('heroChannelCta');
+    const heroBtn = $('joinChannelBtnHero');
+    if (channelUrl) {
+      if (topBtn) { topBtn.href = channelUrl; topBtn.hidden = false; }
+      if (heroBtn) heroBtn.href = channelUrl;
+      if (heroCta) heroCta.hidden = false;
+    } else {
+      if (topBtn) topBtn.hidden = true;
+      if (heroCta) heroCta.hidden = true;
+    }
+
     if (d.loggedInPhone) {
       $('openWebBtn').textContent = 'Open June Web →';
       $('openWebBtn').href = '/api/hub/open';

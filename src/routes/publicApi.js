@@ -50,7 +50,9 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
             res.json({
                 ok: true,
                 brandName: config.brandName,
-                whatsappChannelUrl: config.whatsappChannelUrl || '',
+                // Admin-set value (DB) wins over the env var, so it can be changed
+                // from /admin without redeploying.
+                whatsappChannelUrl: String(settings.whatsappChannelUrl || config.whatsappChannelUrl || '').trim(),
                 maintenance: Boolean(settings.maintenance),
                 activeSessions,
                 connectedSessions,

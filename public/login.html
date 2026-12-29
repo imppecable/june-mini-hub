@@ -282,6 +282,33 @@ body.light .err { color: #b91c1c; }
 }
 .links a { color: var(--gold); text-decoration: none; font-weight: 700; }
 .links a:hover { text-decoration: underline; }
+.channel-cta {
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
+}
+.channel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #25d366, #128c7e);
+  color: #fff;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-decoration: none;
+  border: 1px solid rgba(37, 211, 102, 0.4);
+  box-shadow: 0 8px 20px rgba(37, 211, 102, 0.26);
+  transition: transform .15s ease, box-shadow .2s ease;
+}
+.channel-link:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(37, 211, 102, 0.4);
+  text-decoration: none;
+}
+.channel-link svg { width: 16px; height: 16px; flex: none; }
+[hidden] { display: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .bulb { animation: none; }
@@ -349,6 +376,12 @@ body.light .err { color: #b91c1c; }
     <div class="err" id="errBox"></div>
   </form>
   <div class="links">Not paired yet? <a href="/">Pair a WhatsApp number →</a></div>
+  <div class="channel-cta" id="channelCta" hidden>
+    <a class="channel-link" id="joinChannelLink" href="#" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.06L2 22l5.06-1.38A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-3 .82.8-2.93-.2-.3A8.2 8.2 0 1 1 12 20.2z"/><path d="M17.4 14.4c-.29-.15-1.7-.84-1.96-.93-.26-.1-.45-.15-.64.15-.19.29-.74.93-.9 1.12-.17.19-.33.21-.62.07a8 8 0 0 1-2.36-1.46 8.9 8.9 0 0 1-1.63-2.03c-.17-.29-.02-.45.13-.6.13-.13.29-.34.43-.51.15-.17.2-.29.29-.48.1-.19.05-.36-.02-.51-.07-.15-.64-1.55-.88-2.12-.23-.55-.47-.48-.64-.49h-.55c-.19 0-.5.07-.76.36-.26.29-1 .97-1 2.37s1.02 2.75 1.16 2.94c.15.19 2 3.06 4.86 4.29.68.29 1.21.47 1.62.6.68.22 1.3.19 1.79.12.55-.08 1.7-.7 1.94-1.37.24-.67.24-1.25.17-1.37-.07-.12-.26-.19-.55-.34z"/></svg>
+      Follow Our WhatsApp Channel
+    </a>
+  </div>
 </main>
 
 <script>
@@ -422,6 +455,20 @@ $('eyeBtn').addEventListener('click', () => {
     }
   }
   requestAnimationFrame(frame);
+})();
+
+// "Join Channel" — only shown when WHATSAPP_CHANNEL_URL is configured on the hub
+(async () => {
+  try {
+    const r = await fetch('/api/hub/status', { cache: 'no-store' });
+    const d = await r.json();
+    const url = String(d?.whatsappChannelUrl || '').trim();
+    if (!d?.ok || !url) return;
+    const link = $('joinChannelLink');
+    const cta = $('channelCta');
+    if (link) link.href = url;
+    if (cta) cta.hidden = false;
+  } catch (_) {}
 })();
 
 const form = $('loginForm');

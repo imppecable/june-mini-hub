@@ -14,7 +14,7 @@ async function createHubDb(config, { log = console.log } = {}) {
     // In-memory maps (used only when MONGODB_URI is not set)
     const memUsers = new Map();
     const memNodes = new Map();
-    const memSettings = { _id: 'global', maintenance: false, autoUpdate: false };
+    const memSettings = { _id: 'global', maintenance: false, autoUpdate: false, whatsappChannelUrl: '' };
 
     if (config.mongoUri) {
         client = new MongoClient(config.mongoUri, {
@@ -38,11 +38,13 @@ async function createHubDb(config, { log = console.log } = {}) {
             return {
                 maintenance: Boolean(doc?.maintenance),
                 autoUpdate: Boolean(doc?.autoUpdate),
+                whatsappChannelUrl: String(doc?.whatsappChannelUrl || '').trim(),
             };
         }
         return {
             maintenance: Boolean(memSettings.maintenance),
             autoUpdate: Boolean(memSettings.autoUpdate),
+            whatsappChannelUrl: String(memSettings.whatsappChannelUrl || '').trim(),
         };
     }
 
@@ -50,6 +52,7 @@ async function createHubDb(config, { log = console.log } = {}) {
         const next = {};
         if (typeof patch?.maintenance === 'boolean') next.maintenance = patch.maintenance;
         if (typeof patch?.autoUpdate === 'boolean') next.autoUpdate = patch.autoUpdate;
+        if (typeof patch?.whatsappChannelUrl === 'string') next.whatsappChannelUrl = patch.whatsappChannelUrl.trim();
         if (mongoDb) {
             await mongoDb.collection('settings').updateOne(
                 { _id: 'global' },

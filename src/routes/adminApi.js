@@ -319,6 +319,7 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
                 ok: true,
                 maintenance: Boolean(settings.maintenance),
                 autoUpdate: Boolean(settings.autoUpdate),
+                whatsappChannelUrl: String(settings.whatsappChannelUrl || config.whatsappChannelUrl || '').trim(),
                 autoUpdateIntervalSec: Math.round(autoUpdateIntervalMs / 1000),
                 lastUpdateCheck: lastAutoUpdateSummary,
                 dbMode: db.mode,
@@ -349,6 +350,7 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
             const updated = await db.updateSettings({
                 maintenance: req.body?.maintenance,
                 autoUpdate: req.body?.autoUpdate,
+                whatsappChannelUrl: req.body?.whatsappChannelUrl,
             });
             let updateResult = null;
             // When Auto-Update toggle is turned ON (or explicitly requested), run an immediate smart check

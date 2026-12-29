@@ -11,6 +11,10 @@ services:
         value: production
       - key: BRAND_NAME
         value: June Mini Web
+      # WhatsApp Channel link — shows a "Join Channel" button on / and /login.
+      # Leave blank to hide the button entirely.
+      - key: WHATSAPP_CHANNEL_URL
+        sync: false
       - key: TRUST_PROXY
         value: "true"
       - key: MONGODB_URI
