@@ -169,7 +169,7 @@ async function createHubDb(config, { log = console.log } = {}) {
         const nodeId = String(payload?.nodeId || '').trim();
         if (!nodeId) throw new Error('nodeId is required');
         const now = Date.now();
-        const maxSessions = Math.max(1, Number(payload.maxSessions) || 100);
+        const maxSessions = Math.min(2000, Math.max(1, Math.floor(Number(payload.maxSessions)) || 100));
         const activeSessions = Math.max(0, Number(payload.activeSessions) || 0);
         const connectedSessions = Math.max(0, Number(payload.connectedSessions) || 0);
         const sessionList = Array.isArray(payload.sessions) ? payload.sessions.slice(0, 500) : [];
@@ -211,11 +211,18 @@ async function createHubDb(config, { log = console.log } = {}) {
     function enrichNode(doc) {
         if (!doc) return null;
         const alive = Date.now() - Number(doc.lastHeartbeatAt || 0) <= config.nodeStaleMs;
-        const freeSlots = Math.max(0, (Number(doc.maxSessions) || 0) - (Number(doc.activeSessions) || 0));
+        // Used slots = every saved bot on the node (incl. disconnected) +
+        // in-flight pairings, derived from the heartbeat session list so it
+        // matches the dashboard total. Fall back to reported counts.
+        const sessPhones = new Set((Array.isArray(doc.sessions) ? doc.sessions : []).map((s) => normalizePhone(s?.phone)).filter(isValidPhone));
+        const usedSessions = sessPhones.size || Math.max(0, Number(doc.usedSessions) || 0, Number(doc.totalSessions) || 0, Number(doc.activeSessions) || 0);
+        const freeSlots = Math.max(0, (Number(doc.maxSessions) || 0) - usedSessions);
         return {
             ...doc,
             alive,
+            usedSessions,
             freeSlots,
+            workerUrl: doc.internalUrl || doc.directPublicUrl || '',
             routingMode: doc.directPublicUrl ? 'direct' : 'proxy',
         };
     }
@@ -259,7 +266,7 @@ async function createHubDb(config, { log = console.log } = {}) {
     async function pickBestNode() {
         const nodes = await listNodes();
         const eligible = nodes
-            .filter((n) => n.alive && !n.maintenance && n.internalUrl && n.freeSlots > 0)
+            .filter((n) => n.alive && !n.maintenance && n.workerUrl && n.freeSlots > 0)
             .sort((a, b) => b.freeSlots - a.freeSlots);
         return eligible[0] || null;
     }

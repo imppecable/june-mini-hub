@@ -292,7 +292,7 @@ async function loadStats() {
         <td><span class="badge ${n.alive ? 'online' : 'offline'}">${n.alive ? 'online' : 'offline'}</span></td>
         <td><span class="badge ver">${esc(verLabel)}</span></td>
         <td><span class="badge ${n.routingMode}">${n.routingMode.toUpperCase()}</span></td>
-        <td>${n.totalSessions ?? n.activeSessions} bots · ${n.connectedSessions || 0} online / cap ${n.maxSessions}</td>
+        <td>${n.totalSessions ?? n.activeSessions} bots · ${n.connectedSessions || 0} online · ${n.freeSlots ?? Math.max(0,(n.maxSessions||0)-(n.usedSessions??n.totalSessions??n.activeSessions??0))} free / cap ${n.maxSessions}</td>
         <td>${n.memMB || 0} MB</td>
         <td>${fmtSec(n.uptimeSec)}</td>
         <td style="display:flex;gap:6px;flex-wrap:wrap">

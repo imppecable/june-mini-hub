@@ -75,6 +75,7 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
                 activeSessions: totals.activeSessions,
                 connectedSessions: totals.connectedSessions,
                 totalCapacity: totals.totalCapacity,
+                usedSessions: totals.usedSessions,
                 freeSlots: totals.freeSlots,
                 onlineNodes: totals.onlineNodes,
                 totalNodes: totals.totalNodes,
@@ -128,17 +129,24 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
 
             // Prefer user's existing online worker if already assigned; otherwise pick least-loaded node!
             let target = await db.findNodeForPhone(phone);
-            if (!target || !target.alive || target.maintenance || !target.internalUrl) {
+            // A bot already saved on a node keeps its slot there: re-pairing it
+            // must stay on its home node even when that node shows 0 free.
+            const isHomeNode = Boolean(target && ((target.phones || []).includes(phone) || (target.sessions || []).some((s) => String(s?.phone || '').replace(/\D/g, '') === phone)));
+            if (!target || !target.alive || target.maintenance || !target.workerUrl || (!isHomeNode && target.freeSlots <= 0)) {
                 target = await db.pickBestNode();
             }
             if (!target) {
+                const nodes = await db.listNodes().catch(() => []);
+                const alive = nodes.filter((n) => n.alive && !n.maintenance && n.workerUrl);
                 return res.status(503).json({
                     ok: false,
-                    error: 'No worker nodes are currently available (all nodes full or offline).',
+                    error: alive.length
+                        ? 'All server nodes are currently full. Please try again later.'
+                        : 'No worker node is online right now. Please try again shortly.',
                 });
             }
 
-            const wr = await doFetch(`${target.internalUrl}/internal/pair`, {
+            const wr = await doFetch(`${target.workerUrl || target.internalUrl}/internal/pair`, {
                 method: 'POST',
                 headers: workerHeaders(),
                 body: JSON.stringify({ phone }),

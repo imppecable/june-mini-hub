@@ -337,6 +337,7 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
                     activeSessions: totals.activeSessions,
                     connectedSessions: totals.connectedSessions,
                     totalCapacity: totals.totalCapacity,
+                    usedSessions: totals.usedSessions,
                     freeSlots: totals.freeSlots,
                     onlineNodes: totals.onlineNodes,
                     totalNodes: totals.totalNodes,
