@@ -1,259 +1,100 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
+<!DOCTYPE html><html lang="en"><head>
 <script>/* June Mini theme init */try{var __jt=localStorage.getItem('june_web_theme');document.documentElement.dataset.theme=(__jt==='light'||__jt==='dark')?__jt:'dark';}catch(_){document.documentElement.dataset.theme='dark';}</script>
-
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>June Mini Hub — Admin Control Plane</title>
-<link rel="icon" type="image/jpeg" sizes="1600x1600" href="/logo.jpg?v=2">
-<link rel="apple-touch-icon" href="/logo.jpg?v=2">
-<link rel="shortcut icon" type="image/jpeg" href="/logo.jpg?v=2">
-<meta property="og:image" content="https://u.pone.rs/dbhndnkl.jpeg">
-<meta property="og:image:type" content="image/jpeg">
-<meta property="og:image:width" content="1600">
-<meta property="og:image:height" content="1600">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://u.pone.rs/dbhndnkl.jpeg">
+<link rel="icon" href="/logo.jpg?v=2"><meta name="theme-color" content="#eaf4ff">
 <style>
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-:root {
-  --bg: #000000; --card: #0a0a0a; --border: #172554;
-  --text: #f8fafc; --sub: #94a3b8; --accent: #3b82f6; --sky: #38bdf8; --danger: #f87171;
-}
-body {
-  min-height: 100vh;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-  background: var(--bg); color: var(--text); padding: 20px 14px 48px;
-}
-.wrap { max-width: 1020px; margin: 0 auto; }
-.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
-.head h1 { font-size: 1.35rem; font-weight: 800; }
-.btn { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 10px; padding: 9px 14px; font-size: 0.84rem; font-weight: 700; cursor: pointer; text-decoration: none; }
-.btn.primary { background: var(--accent); border-color: transparent; color: #fff; }
-.btn.danger { background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
-.card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
-.login-box { max-width: 380px; margin: 80px auto; }
-.login-box input { width: 100%; background: #050505; border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; color: var(--text); font-size: 0.92rem; margin: 10px 0 12px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
-.kpi { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
-.kpi-val { font-size: 1.4rem; font-weight: 800; }
-.kpi-lbl { font-size: 0.74rem; color: var(--sub); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
-.table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
-th { color: var(--sub); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; }
-.badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.73rem; font-weight: 700; }
-.badge.online, .badge.connected { background: rgba(59, 130, 246, 0.2); color: #7dd3fc; }
-.badge.offline, .badge.disconnected { background: rgba(248, 113, 113, 0.18); color: #fecaca; }
-.badge.proxy { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
-.badge.direct { background: rgba(167, 139, 250, 0.2); color: #ddd6fe; }
-.badge.pairing, .badge.connecting { background: rgba(251, 191, 36, 0.18); color: #fde68a; }
-.badge.ver { background: rgba(148, 173, 199, 0.14); color: #cbd5e1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.err { color: var(--danger); font-size: 0.84rem; margin-top: 8px; }
-.switch-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-.switch-lbl { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
-.switch { position: relative; width: 44px; height: 24px; flex: none; }
-.switch input { opacity: 0; width: 0; height: 0; }
-.switch-track { position: absolute; inset: 0; background: #111827; border: 1px solid var(--border); border-radius: 999px; transition: background 0.18s ease, border-color 0.18s ease; }
-.switch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #cbd5e1; transition: transform 0.18s ease, background 0.18s ease; }
-.switch input:checked + .switch-track { background: rgba(59, 130, 246, 0.3); border-color: var(--accent); }
-.switch input:checked + .switch-track::after { transform: translateX(20px); background: var(--accent); }
-.info-banner { margin-top: 12px; padding: 11px 13px; border-radius: 11px; font-size: 0.84rem; line-height: 1.45; border: 1px solid var(--border); background: #050505; display: none; }
-.info-banner.show { display: block; }
-.info-banner.info { border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.09); color: #bae6fd; }
-.info-banner.ok { border-color: rgba(59, 130, 246, 0.5); background: rgba(59, 130, 246, 0.12); color: #bae6fd; }
-.info-banner.warn { border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.11); color: #fde68a; }
-.info-banner.error { border-color: rgba(248, 113, 113, 0.45); background: rgba(248, 113, 113, 0.11); color: #fecaca; }
-.commit-list { margin-top: 7px; padding-left: 16px; font-size: 0.78rem; color: var(--sub); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.btn.sky { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #bae6fd; }
-.credit-footer{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-align:center;color:var(--sub,var(--muted,var(--text-secondary,#94a3b8)));font-size:.78rem;margin-top:18px;letter-spacing:.02em}
+*{box-sizing:border-box;margin:0}:root{--bg:#eaf4ff;--card:#fff;--text:#0f172a;--sub:#64748b;--line:#dbeafe;--blue:#2563eb;--sky:#0284c7;--red:#dc2626}
+[data-theme="dark"]{--bg:#000;--card:#050a18;--text:#f8fafc;--sub:#9db4d0;--line:#172554;--sky:#38bdf8}
+body{font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--text);padding:14px 12px 28px}
+.wrap{max-width:1100px;margin:auto}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:14px}.top img{width:38px;height:38px;border-radius:11px;object-fit:cover}
+.top b{letter-spacing:.14em;text-transform:uppercase;font-size:.85rem}.top span{color:var(--sub);letter-spacing:.14em;text-transform:uppercase;font-size:.85rem}
+.theme-toggle{margin-left:auto}
+.btn,button{border:1px solid var(--line);background:var(--card);color:var(--sky);border-radius:999px;padding:10px 16px;font-weight:700;font-size:.85rem;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.primary{background:var(--blue)!important;color:#fff!important;border-color:var(--blue)!important;width:100%}
+.head-actions .primary,.row .primary{width:auto}
+.danger-btn{color:var(--red)!important;border-color:#fecaca!important;background:transparent!important}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:12px}
+h1{font-size:1.45rem;letter-spacing:-.02em}h2{font-size:1rem;margin-bottom:4px}p{color:var(--sub);font-size:.85rem;line-height:1.5}
+.head{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.head-actions{display:flex;gap:8px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--blue);border-radius:16px;padding:14px}
+.kpi-val{font-size:1.35rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpi-lbl{font-size:.65rem;color:var(--sub);text-transform:uppercase;letter-spacing:.09em;margin-top:4px;font-weight:700}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cols .card{margin:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+input[type=url],input[type=password]{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);font-size:.9rem}
+.login-box{max-width:420px;margin:40px auto}.login-box input{margin:14px 0 12px}.err{color:var(--red);font-size:.85rem;margin-top:8px}
+.table-wrap{overflow-x:auto;margin-top:10px;border:1px solid var(--line);border-radius:12px}
+table{width:100%;min-width:620px;border-collapse:collapse;font-size:.85rem}th,td{padding:11px 12px;text-align:left;border-bottom:1px solid var(--line)}th{color:var(--sub);font-size:.68rem;text-transform:uppercase;letter-spacing:.08em}tr:last-child td{border:0}
+.badge{padding:3px 9px;border-radius:999px;font-size:.7rem;font-weight:700;background:#dbeafe;color:#1d4ed8}
+.switch{position:relative;width:44px;height:24px;display:inline-block;vertical-align:middle}.switch input{opacity:0;width:0;height:0}
+.switch-track{position:absolute;inset:0;background:#cbd5e1;border-radius:999px}.switch-track:after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;background:#fff;border-radius:50%;transition:.2s}
+.switch input:checked+.switch-track{background:var(--blue)}.switch input:checked+.switch-track:after{transform:translateX(20px)}
+.info-banner{display:none;margin-top:12px;padding:12px;border-radius:12px;background:#eff6ff;color:#1e40af;font-size:.85rem}.info-banner.show{display:block}
+.danger-zone{border-color:#fecaca}details summary{cursor:pointer;font-weight:800;color:var(--red)}
+.credit{text-align:center;color:var(--sub);font-family:monospace;font-size:.78rem;margin-top:16px}
+@media(max-width:760px){.grid{grid-template-columns:1fr 1fr}.cols{grid-template-columns:1fr}.head-actions{width:100%}.head-actions .btn{flex:1}.row .btn{flex:1}}
 
-/* ===== JUNE MINI OFFICIAL ===== */
-:root,[data-theme="light"],[data-theme="dark"]{--bg:#000;--bg-2:#020617;--card:rgba(8,12,24,.88);--card-solid:#050505;--surface:#050505;--input:rgba(2,6,23,.82);--border:rgba(56,189,248,.28);--border-soft:rgba(147,197,253,.16);--text:#f8fafc;--sub:#9db4d0;--muted:#9db4d0;--accent:#2563eb;--accent-bright:#38bdf8;--accent-hover:#38bdf8;--sky:#38bdf8;--gold:#38bdf8;--radius:8px}
-*{box-sizing:border-box}
-html{scrollbar-color:#1d4ed8 #000}
-body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif!important;color:#f8fafc!important;background:radial-gradient(900px 520px at 50% -10%,rgba(37,99,235,.34),transparent 62%),radial-gradient(640px 420px at 0% 22%,rgba(56,189,248,.14),transparent 60%),radial-gradient(700px 460px at 100% 92%,rgba(29,78,216,.20),transparent 62%),linear-gradient(rgba(56,189,248,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.035) 1px,transparent 1px),linear-gradient(180deg,#000,#020617 58%,#000)!important;background-size:auto,auto,auto,44px 44px,44px 44px,auto!important}
-.garland,#snowCanvas,.santa-hat,#snowBtn{display:none!important}
-.official-strip{position:relative;z-index:3;width:100%;max-width:1120px;margin:0 auto 18px;padding:13px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px;border:1px solid rgba(56,189,248,.34);border-left:4px solid #38bdf8;background:linear-gradient(90deg,rgba(23,37,84,.92),rgba(0,0,0,.88) 58%,rgba(12,74,110,.55));box-shadow:0 18px 50px rgba(0,0,0,.48),0 0 34px rgba(37,99,235,.16);letter-spacing:.14em;text-transform:uppercase;font-size:.72rem;color:#bae6fd}
-.official-strip strong{font-size:.92rem;letter-spacing:.28em;color:#fff;text-shadow:0 0 18px rgba(56,189,248,.75)}
-.official-strip span:last-child{color:#93c5fd;letter-spacing:.08em;text-transform:none}
-@media(max-width:640px){.official-strip{justify-content:center;text-align:center}.official-strip span{display:none}.official-strip strong{display:block}}
-.topbar,.wrap{max-width:1120px!important}
-.topbar{padding:14px 16px;border:1px solid rgba(56,189,248,.26);background:rgba(2,6,23,.78);backdrop-filter:blur(18px);box-shadow:0 18px 50px rgba(0,0,0,.42)}
-.brand-pill,.season-tag,.badge{border-radius:999px!important;letter-spacing:.12em;text-transform:uppercase}
-.card,.maint-card{border-radius:8px!important;border:1px solid rgba(56,189,248,.30)!important;background:linear-gradient(180deg,rgba(15,23,42,.92),rgba(3,7,18,.94))!important;box-shadow:0 30px 80px rgba(0,0,0,.62),0 0 0 1px rgba(56,189,248,.06) inset,0 0 44px rgba(37,99,235,.10)!important}
-.card::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,transparent,#38bdf8,#2563eb,transparent)}
-h1,.hero h1,.head h1{letter-spacing:-.035em!important;line-height:1.05!important;background:linear-gradient(92deg,#fff 18%,#bae6fd 52%,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent!important}
-.hero p,.head p,.sub{color:#a8bdd6!important;line-height:1.65}
-button,.btn,.submit-btn,.pill-link,.channel-link,.icon-btn,.code-pill,.tab,.tabs button{border-radius:999px!important}input,select,textarea,.input-wrap{border-radius:14px!important}
-button,.btn,.submit-btn,.pill-link,.channel-link{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 20px!important;font-weight:800!important;letter-spacing:.035em;border:1px solid rgba(56,189,248,.42)!important;background:linear-gradient(180deg,rgba(15,23,42,.96),rgba(2,6,23,.96))!important;color:#e0f2fe!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 10px 26px rgba(0,0,0,.34);transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease,background .16s ease}
-button:hover,.btn:hover,.submit-btn:hover,.pill-link:hover{transform:translateY(-1px);border-color:#38bdf8!important;box-shadow:0 14px 34px rgba(37,99,235,.28),0 0 22px rgba(56,189,248,.16)}
-.btn.primary,.primary,button[type="submit"],.submit-btn,#pairBtn,#qrBtn,#loginBtn{background:linear-gradient(92deg,#1d4ed8,#0284c7 58%,#38bdf8)!important;color:#fff!important;border-color:rgba(186,230,253,.65)!important;text-transform:uppercase;letter-spacing:.09em}
-.btn.danger{background:linear-gradient(180deg,rgba(127,29,29,.72),rgba(69,10,10,.82))!important;color:#fecaca!important;border-color:rgba(248,113,113,.5)!important}
-input,select,textarea{background:rgba(0,0,0,.72)!important;border:1px solid rgba(56,189,248,.28)!important;color:#fff!important;outline:none}
-input:focus,select:focus,textarea:focus{border-color:#38bdf8!important;box-shadow:0 0 0 3px rgba(56,189,248,.16),0 0 24px rgba(37,99,235,.18)!important}
-label,.field-head,.kpi-lbl,.stat-lbl{letter-spacing:.11em!important;text-transform:uppercase;font-size:.72rem!important;color:#93c5fd!important;font-weight:800}
-.grid{gap:16px!important}
-.kpi,.stat,.step{position:relative;overflow:hidden;border-radius:6px!important;border:1px solid rgba(56,189,248,.30)!important;background:linear-gradient(145deg,rgba(23,37,84,.78),rgba(0,0,0,.92) 62%)!important;padding:20px!important;box-shadow:0 20px 48px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.06)}
-.kpi::after,.stat::after,.step::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,#2563eb,#38bdf8,transparent)}
-.kpi-val,.stat-val{font-size:1.9rem!important;font-weight:900!important;letter-spacing:-.04em;color:#fff;text-shadow:0 0 24px rgba(56,189,248,.34)}
-.head{padding:22px;border:1px solid rgba(56,189,248,.28);background:linear-gradient(100deg,rgba(23,37,84,.88),rgba(0,0,0,.9));box-shadow:0 22px 56px rgba(0,0,0,.48);margin-bottom:18px}
-.table-wrap{border:1px solid rgba(56,189,248,.22);background:rgba(0,0,0,.55)}
-th{background:rgba(23,37,84,.72);color:#bae6fd!important;letter-spacing:.1em}
-td{border-bottom-color:rgba(56,189,248,.13)!important}
-tr:hover td{background:rgba(37,99,235,.08)}
-.logo-wrap .logo,.logo{border-radius:18px!important;box-shadow:0 0 34px rgba(56,189,248,.34)}
-.credit-footer{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace!important;text-align:center;color:#7dd3fc!important;font-size:.78rem;letter-spacing:.035em;margin-top:20px;text-shadow:0 0 16px rgba(56,189,248,.28)}
-::selection{background:#2563eb;color:#fff}
-@media(max-width:640px){body{padding-left:12px!important;padding-right:12px!important}.card{padding:24px 18px!important}.head{padding:18px}.kpi-val,.stat-val{font-size:1.55rem!important}}
-</style>
-<style>
-/* June Mini round buttons: pill corners, organised layout */
-button, .btn, .button, [class*="-btn"], [class*="btn-"], input[type="button"], input[type="submit"], a[class*="btn"] {
-  border-radius: 999px !important;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  text-align: center;
-  line-height: 1.2;
-  box-sizing: border-box;
-  vertical-align: middle;
-}
-.actions, .btn-row, .button-row, .toolbar, .controls, .btn-group, .button-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-button:not([class*="icon"]), .btn, .button, input[type="button"], input[type="submit"] {
-  width: auto;
-  min-width: 96px;
-  padding-left: 18px;
-  padding-right: 18px;
-}
-button:focus-visible, .btn:focus-visible, a[class*="btn"]:focus-visible {
-  outline: 2px solid #38bdf8;
-  outline-offset: 2px;
-}
-</style>
-</head>
-<body>
-<div class="official-strip" aria-label="June Mini Official"><a href="/" aria-label="June Mini home" style="display:inline-flex"><img src="/logo.jpg?v=2" alt="June Mini Bot logo" style="width:34px;height:34px;border-radius:10px;object-fit:cover"></a><span>June Mini</span><strong>Official</strong><span>Secure WhatsApp Platform</span><button class="theme-toggle" type="button" aria-label="Toggle light or black theme">☀ Light theme</button></div>
+.badge.online{background:#dcfce7;color:#15803d}.badge.offline{background:#fee2e2;color:#b91c1c}
+.badge.ver{background:#e0e7ff;color:#3730a3;font-family:ui-monospace,monospace;font-size:.68rem}
+.badge.connected{background:#dcfce7;color:#15803d}.badge.disconnected,.badge.connecting{background:#fef3c7;color:#b45309}
+.btn.sky{color:#0369a1;border-color:#bae6fd;padding:7px 12px;font-size:.78rem}
+.btn.danger{color:var(--red);border-color:#fecaca;padding:7px 12px;font-size:.78rem}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.info-banner.warn{background:#fef3c7;color:#92400e}.info-banner.error{background:#fee2e2;color:#991b1b}
+.info-banner.ok{background:#dcfce7;color:#166534}
+.commit-list{margin:8px 0 0 18px;font-size:.8rem}.commit-list li{margin:2px 0}
+code{font-family:ui-monospace,monospace;font-size:.8rem}
+[data-theme="dark"] .badge.online{background:#052e16;color:#4ade80}
+[data-theme="dark"] .badge.offline{background:#450a0a;color:#f87171}
+[data-theme="dark"] .badge.ver{background:#1e1b4b;color:#a5b4fc}
+[data-theme="dark"] .info-banner{background:#0b2545;color:#93c5fd}
+[data-theme="dark"] .info-banner.warn{background:#3a2500;color:#fbbf24}
+[data-theme="dark"] .info-banner.error{background:#3b0a0a;color:#f87171}
+[data-theme="dark"] .info-banner.ok{background:#052e16;color:#4ade80}
+</style></head><body><div class="wrap">
+<header class="top"><a href="/"><img src="/logo.jpg?v=2" alt="June Mini"></a><span>June Mini</span><b>Official</b><button class="theme-toggle" type="button">🌙 Black theme</button></header>
 
-<div class="wrap">
-  <div class="card login-box" id="loginCard">
-    <h1 style="font-size:1.3rem;margin-bottom:6px">Hub Admin Login</h1>
-    <p style="color:var(--sub);font-size:0.86rem">Enter ADMIN_PASSWORD to manage all worker nodes & WhatsApp sessions.</p>
-    <form id="adminLoginForm">
-      <input id="adminPwd" type="password" placeholder="Admin password" autocomplete="current-password" maxlength="128" required>
-      <button class="btn primary" style="width:100%" type="submit">Unlock Control Plane</button>
-      <div class="err" id="loginErr"></div>
-    </form>
-  </div>
+<section class="card login-box" id="loginCard"><h1>Hub Admin Login</h1><p>Enter ADMIN_PASSWORD to manage all worker nodes &amp; WhatsApp sessions.</p>
+<form id="adminLoginForm"><input id="adminPwd" type="password" placeholder="Admin password" autocomplete="current-password" maxlength="128" required><button class="btn primary" type="submit">Unlock Control Plane</button><div class="err" id="loginErr"></div></form></section>
 
-  <div id="dashView" style="display:none">
-    <div class="head">
-      <div><h1>June Mini Hub · Control Plane</h1><p class="admin-sub">Nodes, sessions and fleet settings in one place.</p></div>
-      <div class="head-actions">
-        <a class="btn" href="/">Pairing Page</a>
-        <button class="btn" id="refreshBtn" type="button">Refresh</button>
-        <button class="btn danger" id="logoutBtn" type="button">Sign Out</button>
-      </div>
-    </div>
+<main id="dashView" style="display:none">
+<div class="head"><div><h1>June Mini Hub · Control Plane</h1><p>Nodes, sessions and fleet settings in one place.</p></div>
+<div class="head-actions"><a class="btn" href="/">Pairing Page</a><button class="btn" id="refreshBtn">↻ Refresh</button><button class="btn danger-btn" id="logoutBtn">Sign Out</button></div></div>
 
-    <div class="grid">
-      <div class="kpi"><div class="kpi-val" id="kBots">--</div><div class="kpi-lbl">Total Bots</div></div>
-      <div class="kpi"><div class="kpi-val" id="kNodes">--</div><div class="kpi-lbl">Online Nodes</div></div>
-      <div class="kpi"><div class="kpi-val" id="kUsers">--</div><div class="kpi-lbl">Registered Users</div></div>
-      <div class="kpi"><div class="kpi-val" id="kDb">--</div><div class="kpi-lbl">Hub DB · RAM</div></div>
-    </div>
+<div class="grid">
+<div class="kpi"><div class="kpi-val" id="kBots">--</div><div class="kpi-lbl">Total Bots</div></div>
+<div class="kpi"><div class="kpi-val" id="kNodes">--</div><div class="kpi-lbl">Online Nodes</div></div>
+<div class="kpi"><div class="kpi-val" id="kUsers">--</div><div class="kpi-lbl">Registered Users</div></div>
+<div class="kpi"><div class="kpi-val" id="kDb">--</div><div class="kpi-lbl">Hub DB · RAM</div></div></div>
 
-    <div class="card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
-      <label><input type="checkbox" id="maintChk"> <strong>Global Maintenance Mode</strong> (blocks new pairing across all nodes)</label>
-      <button class="btn primary" id="saveMaintBtn" type="button">Save Global Setting</button>
-    </div>
+<section class="card"><h2>Worker Nodes (<span id="nodeCount">0</span>)</h2><div class="table-wrap"><table><thead><tr><th>Node ID</th><th>Status</th><th>Version</th><th>Routing</th><th>Sessions</th><th>RAM</th><th>Uptime</th><th>Action</th></tr></thead><tbody id="nodeRows"><tr><td colspan="8">No worker nodes registered yet.</td></tr></tbody></table></div></section>
 
-    <div class="card">
-      <h2 style="font-size:1rem;margin-bottom:3px">WhatsApp Channel Link</h2>
-      <p style="color:var(--sub);font-size:0.8rem;margin-bottom:10px">
-        Shows a <strong>Join Channel</strong> button on the home page and login page. Leave empty to hide it.
-        Overrides the <code>WHATSAPP_CHANNEL_URL</code> environment variable.
-      </p>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <input id="channelUrlInput" type="url" placeholder="https://whatsapp.com/channel/xxxxxxxxxxxxxx"
-               style="flex:1;min-width:260px;padding:9px 12px;border-radius:10px;border:1px solid var(--border,#172554);background:var(--input-bg,#050505);color:inherit;font-size:0.85rem">
-        <button class="btn primary" id="saveChannelBtn" type="button">Save Channel Link</button>
-      </div>
-      <div id="channelSaveMsg" style="font-size:0.78rem;margin-top:8px;color:var(--sub)"></div>
-    </div>
+<section class="card"><h2>All Active Sessions (<span id="sessCount">0</span>)</h2><div class="table-wrap"><table><thead><tr><th>Phone</th><th>Name</th><th>Node</th><th>Status</th><th>Action</th></tr></thead><tbody id="sessRows"><tr><td colspan="5">No active sessions.</td></tr></tbody></table></div></section>
 
-    <div class="card" id="fleetUpdateCard">
-      <div class="switch-row">
-        <div>
-          <h2 style="font-size:1rem;margin-bottom:3px">Fleet Auto-Update &amp; Restart</h2>
-          <p style="color:var(--sub);font-size:0.8rem">Checks every online worker node via API before pulling — never restarts servers when no updates are available.</p>
-          <p id="autoUpdateMeta" style="color:var(--sub);font-size:0.75rem;margin-top:4px"></p>
-        </div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <label class="switch-lbl" title="Automatically check and restart outdated worker nodes once when new commits are pushed">
-            <span class="switch">
-              <input type="checkbox" id="autoUpdateChk">
-              <span class="switch-track"></span>
-            </span>
-            <strong style="font-size:0.84rem">Auto-Update</strong>
-          </label>
-          <button class="btn sky" id="checkUpdatesBtn" type="button">Check Updates</button>
-          <button class="btn primary" id="applyUpdatesBtn" type="button">Update &amp; Restart All Nodes</button>
-        </div>
-      </div>
-      <div id="updateBanner" class="info-banner" role="status" aria-live="polite"></div>
-    </div>
+<div class="cols">
+<section class="card"><h2>⚙️ Global Settings</h2><p>Maintenance blocks new pairing across all nodes.</p>
+<div class="row"><label><input type="checkbox" id="maintChk"> <strong>Global Maintenance Mode</strong></label></div>
+<div class="row"><button class="btn primary" id="saveMaintBtn">Save Global Setting</button></div>
+<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+<h2>WhatsApp Channel Link</h2><p>Shows a <strong>Join Channel</strong> button on home/login. Leave empty to hide. Overrides <code>WHATSAPP_CHANNEL_URL</code>.</p>
+<div class="row"><input id="channelUrlInput" type="url" placeholder="https://whatsapp.com/channel/..."></div>
+<div class="row"><button class="btn primary" id="saveChannelBtn">Save Channel Link</button></div><p id="channelSaveMsg"></p></section>
 
-    <div class="card">
-      <h2 style="font-size:1rem;margin-bottom:12px">Worker Nodes (<span id="nodeCount">0</span>)</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Node ID</th><th>Status</th><th>Version</th><th>Routing</th><th>Sessions</th><th>RAM</th><th>Uptime</th><th>Action</th></tr>
-          </thead>
-          <tbody id="nodeRows"><tr><td colspan="8" style="color:var(--sub)">No worker nodes registered yet.</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="card" style="border-color:#7f1d1d">
-      <h2 style="font-size:1rem;margin-bottom:6px">Danger Zone — Flush Hub Database</h2>
-      <p style="color:var(--sub);font-size:.82rem;margin:0 0 12px">
-        Clears records stored in the hub's MongoDB. Registered users are dashboard logins
-        (<span id="flushUserCount">--</span> now); nodes are the worker records, which
-        re-register on their next heartbeat (~30s). <b>Bots on the VPS are not touched</b> —
-        delete sessions individually, or from the node panel.
-      </p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" id="flushUsersBtn" type="button" style="border-color:#7f1d1d;color:#fca5a5">Delete all registered users</button>
-        <button class="btn" id="flushNodesBtn" type="button" style="border-color:#7f1d1d;color:#fca5a5">Remove node records</button>
-        <button class="btn" id="flushAllBtn" type="button" style="border-color:#7f1d1d;color:#fca5a5">Flush everything</button>
-      </div>
-      <div id="flushMsg" style="margin-top:10px;font-size:.82rem;color:var(--sub)"></div>
-    </div>
-
-    <div class="card">
-      <h2 style="font-size:1rem;margin-bottom:12px">All Active Sessions (<span id="sessCount">0</span>)</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Phone</th><th>Name</th><th>Node</th><th>Status</th><th>Action</th></tr>
-          </thead>
-          <tbody id="sessRows"><tr><td colspan="5" style="color:var(--sub)">No active sessions.</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
+<section class="card" id="fleetUpdateCard"><h2>🔄 Fleet Auto-Update &amp; Restart</h2><p>Checks every online node via API before pulling — never restarts when no updates are available.</p><p id="autoUpdateMeta"></p>
+<div class="row"><label><span class="switch"><input type="checkbox" id="autoUpdateChk"><span class="switch-track"></span></span> <strong>Auto-Update</strong></label></div>
+<div class="row"><button class="btn" id="checkUpdatesBtn">Check Updates</button><button class="btn primary" id="applyUpdatesBtn">Update &amp; Restart All Nodes</button></div>
+<div id="updateBanner" class="info-banner"></div></section>
 </div>
 
+<section class="card danger-zone" style="margin-top:12px"><details><summary>⚠️ Danger Zone — Flush Hub Database</summary>
+<p style="margin-top:10px">Clears hub MongoDB records. Registered users are dashboard logins (<span id="flushUserCount">--</span> now); nodes re-register on next heartbeat (~30s). <b>Bots on the VPS are not touched.</b></p>
+<div class="row"><button class="btn danger-btn" id="flushUsersBtn">Delete all registered users</button><button class="btn danger-btn" id="flushNodesBtn">Remove node records</button><button class="btn danger-btn" id="flushAllBtn">Flush everything</button></div>
+<p id="flushMsg"></p></details></section>
+</main>
+</div>
 <script>
 const $ = (id) => document.getElementById(id);
 function fmtSec(s) {
@@ -291,8 +132,9 @@ async function loadStats() {
     const ivSec = Number(d.autoUpdateIntervalSec) || 60;
     const lc = d.lastUpdateCheck;
     const parts = [d.autoUpdate ? `Auto-Update ON (checks every ${ivSec}s + on deploy/heartbeat)` : 'Auto-Update OFF (manual only)'];
-    if (lc && lc.at) {
-      const agoSec = Math.max(0, Math.floor((Date.now() - Number(lc.at)) / 1000));
+    const lcAt = Number(lc?.checkedAt ?? lc?.at ?? 0);
+    if (lcAt) {
+      const agoSec = Math.max(0, Math.floor((Date.now() - lcAt) / 1000));
       parts.push(`Last check ${fmtSec(agoSec)} ago: ${lc.message || lc.status || 'done'}`);
     }
     metaEl.textContent = parts.join(' · ');
@@ -312,7 +154,7 @@ async function loadStats() {
         <td><strong>${esc(n.nodeId)}</strong><br><span style="font-size:0.74rem;color:var(--sub)">${esc(n.directPublicUrl || n.internalUrl)}</span></td>
         <td><span class="badge ${n.alive ? 'online' : 'offline'}">${n.alive ? 'online' : 'offline'}</span></td>
         <td><span class="badge ver">${esc(verLabel)}</span></td>
-        <td><span class="badge ${n.routingMode}">${n.routingMode.toUpperCase()}</span></td>
+        <td><span class="badge">${esc(String(n.routingMode || 'proxy').toUpperCase())}</span></td>
         <td>${n.totalSessions ?? n.activeSessions} bots · ${n.connectedSessions || 0} online · ${n.freeSlots ?? Math.max(0,(n.maxSessions||0)-(n.usedSessions??n.totalSessions??n.activeSessions??0))} free / cap ${n.maxSessions}</td>
         <td>${n.memMB || 0} MB</td>
         <td>${fmtSec(n.uptimeSec)}</td>
@@ -564,142 +406,7 @@ $('logoutBtn').addEventListener('click', async () => {
 
 loadStats();
 setInterval(() => { if ($('dashView').style.display !== 'none') loadStats(); }, 15000);
-</script>
-<div class="credit-footer">© By Odofin Black & SL(supreme Lord)</div>
-
-<style id="june-mini-theme-fix">
-/* June Mini official light + black themes, padded rectangular buttons */
-:root,[data-theme="dark"]{color-scheme:dark;--bg:#000;--bg-2:#020617;--card:rgba(8,12,24,.90);--card-solid:#050505;--surface:#050505;--input:rgba(2,6,23,.86);--border:rgba(56,189,248,.30);--border-soft:rgba(147,197,253,.16);--text:#f8fafc;--sub:#a9bed8;--muted:#a9bed8;--accent:#2563eb;--accent-bright:#38bdf8;--accent-hover:#38bdf8;--sky:#38bdf8;--gold:#38bdf8;--page-bg:radial-gradient(900px 520px at 15% -10%,rgba(37,99,235,.34),transparent 60%),radial-gradient(760px 460px at 100% 0,rgba(14,165,233,.20),transparent 55%),linear-gradient(180deg,#020617,#000 55%);--panel:linear-gradient(145deg,rgba(23,37,84,.72),rgba(0,0,0,.92) 62%);--strip:linear-gradient(90deg,rgba(23,37,84,.94),rgba(0,0,0,.90) 58%,rgba(12,74,110,.62));--strip-text:#bae6fd;--shadow:0 22px 56px rgba(0,0,0,.48)}
-[data-theme="light"]{color-scheme:light;--bg:#eaf4ff;--bg-2:#dbeafe;--card:rgba(255,255,255,.94);--card-solid:#fff;--surface:#fff;--input:#fff;--border:rgba(37,99,235,.28);--border-soft:rgba(37,99,235,.16);--text:#0b1b33;--sub:#526b8a;--muted:#526b8a;--accent:#2563eb;--accent-bright:#0284c7;--accent-hover:#1d4ed8;--sky:#0284c7;--gold:#0284c7;--page-bg:radial-gradient(900px 520px at 12% -10%,rgba(56,189,248,.34),transparent 60%),radial-gradient(760px 460px at 100% 0,rgba(37,99,235,.20),transparent 55%),linear-gradient(180deg,#f8fcff,#eaf4ff 58%,#dbeafe);--panel:linear-gradient(145deg,rgba(255,255,255,.98),rgba(219,234,254,.88));--strip:linear-gradient(90deg,#dbeafe,#fff 58%,#bae6fd);--strip-text:#075985;--shadow:0 22px 50px rgba(37,99,235,.16)}
-html{background:var(--bg)!important}body{background:var(--page-bg)!important;color:var(--text)!important;transition:background .25s ease,color .25s ease}
-.official-strip{background:var(--strip)!important;color:var(--strip-text)!important;border-color:var(--border)!important;box-shadow:var(--shadow)!important;flex-wrap:wrap}
-.card,.panel,.login-card,.box,.kpi,.stat,.step,.head,.topbar,.table-wrap{background:var(--panel)!important;color:var(--text)!important;border-color:var(--border)!important;box-shadow:var(--shadow)!important}
-h1,h2,h3,h4,label,strong{color:var(--text)}p,.sub,.muted,.kpi-lbl,.stat-lbl,small{color:var(--sub)}
-input,select,textarea{background:var(--input)!important;color:var(--text)!important;border:1px solid var(--border)!important;border-radius:14px!important;padding:14px 16px!important}
-input::placeholder,textarea::placeholder{color:var(--muted)!important;opacity:.85}
-th{background:rgba(37,99,235,.16)!important;color:var(--sky)!important}td{color:var(--text);border-bottom-color:var(--border-soft)!important}tr:hover td{background:rgba(37,99,235,.08)!important}
-.credit-footer{color:var(--sky)!important;text-shadow:none!important}
-button,.btn,.button,.submit-btn,.pill-link,.channel-link,input[type="button"],input[type="submit"],a[class*="btn"]{border-radius:999px!important;padding:14px 28px!important;min-height:50px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:9px!important;line-height:1.2!important;font-weight:800!important;box-sizing:border-box!important}
-.btn.primary,.primary,button[type="submit"],.submit-btn{background:linear-gradient(135deg,#2563eb,#0284c7)!important;color:#fff!important;border-color:rgba(56,189,248,.55)!important}
-[data-theme="light"] button:not(.primary):not([type="submit"]),[data-theme="light"] .btn:not(.primary),[data-theme="light"] .pill-link,[data-theme="light"] .channel-link{background:rgba(255,255,255,.92)!important;color:#075985!important;border-color:rgba(37,99,235,.35)!important;box-shadow:0 10px 24px rgba(37,99,235,.12)!important}
-[data-theme="dark"] button:not(.primary):not([type="submit"]),[data-theme="dark"] .btn:not(.primary),[data-theme="dark"] .pill-link,[data-theme="dark"] .channel-link{background:linear-gradient(180deg,rgba(15,23,42,.96),rgba(2,6,23,.96))!important;color:#e0f2fe!important}
-button:hover,.btn:hover,.submit-btn:hover,.pill-link:hover,.channel-link:hover{transform:translateY(-1px);border-color:#38bdf8!important}
-.theme-toggle{margin-left:auto;padding:12px 20px!important;min-height:46px!important;letter-spacing:.08em;text-transform:uppercase;font-size:.72rem!important;cursor:pointer}
-@media(max-width:640px){button,.btn,.submit-btn,.pill-link,.channel-link{padding:13px 20px!important}.theme-toggle{margin-left:0;width:100%}}
-</style>
-<script id="june-mini-theme-toggle-script">
+</script><script>
 (function(){var btn=document.querySelector('.theme-toggle');function paint(t){document.documentElement.dataset.theme=t;try{localStorage.setItem('june_web_theme',t)}catch(_){}var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=t==='light'?'#eaf4ff':'#000000';if(btn){btn.textContent=t==='light'?'🌙 Black theme':'☀ Light theme';btn.setAttribute('aria-pressed',t==='light'?'true':'false');}}paint(document.documentElement.dataset.theme==='light'?'light':'dark');if(btn)btn.addEventListener('click',function(){paint(document.documentElement.dataset.theme==='light'?'dark':'light')});})();
 </script>
-<style id="floating-centre-plate">
-/* Floating centre plate: dashboard / login / admin main card */
-body{padding:30px 20px 42px!important;box-sizing:border-box}
-.official-strip{margin:6px auto 26px!important;border-radius:999px!important}
-main.card,form.card,.wrap{position:relative!important;z-index:2!important;margin:26px auto 38px!important;float:none!important;clear:both!important;border-radius:28px!important;border:1px solid var(--border)!important;background:var(--panel)!important;backdrop-filter:blur(20px) saturate(150%)!important;-webkit-backdrop-filter:blur(20px) saturate(150%)!important;box-shadow:0 38px 90px rgba(0,0,0,.55),0 14px 34px rgba(37,99,235,.22),0 0 0 1px rgba(56,189,248,.10) inset,0 1px 0 rgba(255,255,255,.14) inset!important;transform:translateY(-4px)}
-[data-theme="light"] main.card,[data-theme="light"] form.card,[data-theme="light"] .wrap{box-shadow:0 38px 84px rgba(37,99,235,.22),0 14px 32px rgba(2,132,199,.14),0 0 0 1px rgba(255,255,255,.65) inset!important}
-.wrap{padding:26px!important;max-width:1120px!important;width:min(1120px,100%)!important;box-sizing:border-box}
-main.card,form.card{box-sizing:border-box}
-.credit-footer{margin:22px auto 6px!important}
-@media(max-width:640px){body{padding:18px 12px 30px!important}.official-strip{margin-bottom:18px!important}main.card,form.card,.wrap{margin:16px auto 26px!important;border-radius:22px!important}.wrap{padding:16px!important}}
-</style>
-<style id="june-mini-simple">
-/* Simple clean plate: one theme toggle, flat simple colors, no clutter */
-:root,[data-theme="dark"]{--bg:#000000;--card-solid:#0a0a0a;--surface:#111111;--input:#111111;--text:#f5f5f5;--sub:#a3a3a3;--muted:#a3a3a3;--accent:#2563eb;--sky:#60a5fa;--border:#262626;--border-soft:#1f1f1f}
-[data-theme="light"]{--bg:#f5f7fa;--card-solid:#ffffff;--surface:#ffffff;--input:#ffffff;--text:#111827;--sub:#5b6b7f;--muted:#5b6b7f;--accent:#2563eb;--sky:#2563eb;--border:#dbe3ee;--border-soft:#e6edf5}
-html,body{background:var(--bg)!important;color:var(--text)!important}
-body::before,body::after{display:none!important}
-.garland,.season-badge,.season-tag,.feature-pills,.santa-hat,#snowBtn,#snowCanvas{display:none!important}
-.official-strip{background:transparent!important;box-shadow:none!important;border:0!important;color:var(--sub)!important}
-main.card,form.card,.wrap{background:var(--card-solid)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:0 8px 30px rgba(0,0,0,.18)!important;border:1px solid var(--border)!important;transform:none!important}
-.card,.panel,.kpi,.stat,.step,.topbar,.table-wrap,.login-box{background:var(--surface)!important;box-shadow:none!important;border:1px solid var(--border-soft)!important}
-h1,h2,h3,h4{background:none!important;-webkit-text-fill-color:var(--text)!important;color:var(--text)!important;text-shadow:none!important}
-p,.sub,.muted,.kpi-lbl,.stat-lbl,small{color:var(--sub)!important}
-.logo-ring,.logo-wrap{box-shadow:none!important;background:transparent!important;border-color:var(--border-soft)!important}
-.btn.primary,.primary,button[type="submit"],.submit-btn{background:var(--accent)!important;color:#ffffff!important;border:1px solid var(--accent)!important;box-shadow:none!important}
-button:not(.primary):not([type="submit"]),.btn:not(.primary),.pill-link,.channel-link,.theme-toggle{background:var(--surface)!important;color:var(--text)!important;border:1px solid var(--border)!important;box-shadow:none!important}
-button:hover,.btn:hover,.submit-btn:hover,.pill-link:hover,.channel-link:hover{transform:none!important;filter:none!important}
-input,select,textarea{background:var(--input)!important;color:var(--text)!important;border:1px solid var(--border)!important;box-shadow:none!important}
-a{color:var(--sky)}
-.credit-footer{color:var(--sub)!important;text-shadow:none!important}
-</style>
-
-<style id="june-mini-admin-shape">
-/* Admin dashboard shaped properly: clean official, simple flat colors,
-   floating centre plate, one theme toggle, round padded buttons. */
-body{padding:28px 18px 40px!important;font-size:15px;line-height:1.5}
-.official-strip{max-width:1120px!important;margin:0 auto 18px!important;padding:4px 6px!important;display:flex!important;align-items:center!important;gap:12px!important;flex-wrap:wrap!important;letter-spacing:.12em;text-transform:uppercase;font-size:.72rem}
-.official-strip strong{font-size:.85rem;letter-spacing:.24em;color:var(--text)!important;text-shadow:none!important}
-.official-strip span{display:inline!important;color:var(--sub)!important}
-.theme-toggle{margin-left:auto!important;width:auto!important;min-height:42px!important;padding:10px 18px!important;font-size:.72rem!important;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
-.wrap{max-width:1120px!important;width:min(1120px,100%)!important;margin:0 auto 28px!important;padding:28px!important;border-radius:24px!important;background:var(--card-solid)!important;border:1px solid var(--border)!important;box-shadow:0 18px 44px rgba(0,0,0,.22)!important;transform:none!important}
-[data-theme="light"] .wrap{box-shadow:0 18px 40px rgba(37,99,235,.12)!important}
-/* header: plain inside the plate, no nested box */
-.head{padding:2px 2px 20px!important;margin:0 0 20px!important;background:transparent!important;border:0!important;border-bottom:1px solid var(--border-soft)!important;box-shadow:none!important;display:flex!important;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
-.head h1{font-size:1.45rem!important;font-weight:800;letter-spacing:-.02em!important;line-height:1.2!important}
-.admin-sub{color:var(--sub)!important;font-size:.86rem;margin-top:4px;text-transform:none;letter-spacing:0}
-.head-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-/* stats */
-.grid{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:14px!important;margin:0 0 16px!important}
-.kpi{position:relative;padding:18px!important;border-radius:16px!important;background:var(--surface)!important;border:1px solid var(--border-soft)!important;border-top:3px solid var(--accent)!important;box-shadow:none!important;overflow:hidden}
-.kpi::after,.card::before{display:none!important;content:none!important}
-.kpi-val{font-size:1.55rem!important;font-weight:800!important;letter-spacing:-.02em;color:var(--text)!important;text-shadow:none!important;overflow-wrap:anywhere;line-height:1.25}
-.kpi-lbl{font-size:.7rem!important;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--sub)!important;margin-top:6px}
-/* section cards */
-.card{position:relative;padding:22px!important;margin:0 0 16px!important;border-radius:18px!important;background:var(--surface)!important;border:1px solid var(--border-soft)!important;box-shadow:none!important}
-.card:last-child{margin-bottom:0!important}
-.card h2{font-size:1rem!important;font-weight:800;letter-spacing:-.01em;margin-bottom:6px}
-.card p{color:var(--sub)!important;line-height:1.55}
-.login-box{max-width:420px!important;margin:36px auto!important;padding:28px!important}
-.login-box h1{font-size:1.35rem!important;font-weight:800;margin-bottom:6px}
-.login-box input{margin:16px 0 14px!important}
-/* buttons: round, padded, organised */
-button,.btn,a.btn,input[type="button"],input[type="submit"]{border-radius:999px!important;min-height:46px!important;min-width:0!important;padding:12px 24px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:8px;font-size:.88rem!important;font-weight:700!important;letter-spacing:.01em;text-transform:none!important;box-shadow:none!important;cursor:pointer;text-decoration:none;white-space:nowrap}
-.btn.primary,.primary,button[type="submit"]{background:var(--accent)!important;border:1px solid var(--accent)!important;color:#fff!important}
-.btn.danger{background:rgba(220,38,38,.12)!important;border:1px solid rgba(220,38,38,.45)!important;color:#f87171!important}
-[data-theme="light"] .btn.danger{color:#b91c1c!important;background:rgba(220,38,38,.08)!important}
-.btn.sky{background:rgba(37,99,235,.14)!important;border:1px solid rgba(37,99,235,.45)!important;color:var(--sky)!important}
-button:disabled,.btn:disabled{opacity:.5;cursor:not-allowed}
-button:focus-visible,.btn:focus-visible,input:focus-visible{outline:2px solid var(--accent)!important;outline-offset:2px}
-/* inputs: checkbox/switch never get text-input padding */
-input[type="text"],input[type="password"],input[type="url"],input[type="number"],input:not([type]),select,textarea{min-height:48px;padding:12px 16px!important;border-radius:14px!important;font-size:.92rem}
-input[type="checkbox"]{width:18px!important;height:18px!important;min-height:0!important;padding:0!important;margin:0 6px 0 0;vertical-align:-3px;accent-color:var(--accent);cursor:pointer}
-.switch input[type="checkbox"]{width:0!important;height:0!important;margin:0}
-label{font-size:.9rem;letter-spacing:0;text-transform:none;color:var(--text)}
-.controls,.ctrl-group,.switch-row{gap:14px!important}
-/* tables */
-.table-wrap{overflow-x:auto!important;border:1px solid var(--border-soft)!important;border-radius:14px!important;background:transparent!important;box-shadow:none!important;margin-top:12px}
-table{width:100%;min-width:680px;border-collapse:collapse!important;font-size:.88rem}
-th,td{padding:12px 14px!important;text-align:left;vertical-align:middle;border-bottom:1px solid var(--border-soft)!important}
-th{background:transparent!important;color:var(--sub)!important;font-size:.7rem!important;font-weight:700;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
-tbody tr:last-child td{border-bottom:0!important}
-tr:hover td{background:rgba(37,99,235,.06)!important}
-td .btn,td button{min-height:38px!important;padding:8px 16px!important;font-size:.8rem!important;margin:2px 4px 2px 0}
-td[style*="display:flex"]{display:table-cell!important;white-space:nowrap}
-.badge{display:inline-block;padding:4px 11px!important;border-radius:999px!important;font-size:.72rem!important;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
-.badge.online,.badge.connected{background:rgba(22,163,74,.16)!important;color:#4ade80!important}
-[data-theme="light"] .badge.online,[data-theme="light"] .badge.connected{color:#15803d!important}
-.badge.offline,.badge.disconnected{background:rgba(220,38,38,.14)!important;color:#f87171!important}
-[data-theme="light"] .badge.offline,[data-theme="light"] .badge.disconnected{color:#b91c1c!important}
-.badge.proxy,.badge.direct{background:rgba(37,99,235,.15)!important;color:var(--sky)!important}
-.badge.pairing,.badge.connecting{background:rgba(217,119,6,.16)!important;color:#fbbf24!important}
-[data-theme="light"] .badge.pairing,[data-theme="light"] .badge.connecting{color:#b45309!important}
-.badge.ver{background:var(--border-soft)!important;color:var(--sub)!important;text-transform:none}
-.info-banner{border-radius:14px!important;padding:14px 16px!important;margin-top:14px}
-.credit-footer{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;text-align:center;color:var(--sub)!important;font-size:.78rem;margin:4px auto 0!important}
-@media(max-width:860px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
-@media(max-width:640px){
-  body{padding:18px 12px 30px!important}
-  .wrap{padding:18px!important;border-radius:20px!important}
-  .official-strip{justify-content:flex-start!important;text-align:left!important}
-  .official-strip span:last-of-type{display:none!important}
-  .theme-toggle{margin-left:auto!important}
-  .head{flex-direction:column;align-items:stretch}
-  .head-actions{display:flex}
-  .head-actions .btn{flex:1}
-  .card{padding:18px!important}
-  .login-box{margin:18px auto!important;padding:22px!important}
-  button,.btn{padding:12px 20px!important}
-}
-@media(max-width:420px){.grid{grid-template-columns:minmax(0,1fr)!important}}
-</style>
-</body>
-</html>
+</body></html>
