@@ -224,6 +224,22 @@ button:focus-visible, .btn:focus-visible, a[class*="btn"]:focus-visible {
       </div>
     </div>
 
+    <div class="card" style="border-color:#7f1d1d">
+      <h2 style="font-size:1rem;margin-bottom:6px">Danger Zone — Flush Hub Database</h2>
+      <p style="color:var(--sub);font-size:.82rem;margin:0 0 12px">
+        Clears records stored in the hub's MongoDB. Registered users are dashboard logins
+        (<span id="flushUserCount">--</span> now); nodes are the worker records, which
+        re-register on their next heartbeat (~30s). <b>Bots on the VPS are not touched</b> —
+        delete sessions individually, or from the node panel.
+      </p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="flushUsersBtn" type="button" style="border-color:#7f1d1d;color:#fca5a5">Delete all registered users</button>
+        <button class="btn" id="flushNodesBtn" type="button" style="border-color:#7f1d1d;color:#fca5a5">Remove node records</button>
+        <button class="btn" id="flushAllBtn" type="button" style="border-color:#7f1d1d;color:#fca5a5">Flush everything</button>
+      </div>
+      <div id="flushMsg" style="margin-top:10px;font-size:.82rem;color:var(--sub)"></div>
+    </div>
+
     <div class="card">
       <h2 style="font-size:1rem;margin-bottom:12px">All Active Sessions (<span id="sessCount">0</span>)</h2>
       <div class="table-wrap">
@@ -264,6 +280,7 @@ async function loadStats() {
   $('kBots').textContent = String(t.totalBots ?? t.totalSessions ?? t.activeSessions ?? 0);
   $('kNodes').textContent = `${t.onlineNodes || 0} / ${t.totalNodes || 0}`;
   $('kUsers').textContent = String(h.registeredUsers || 0);
+  if ($('flushUserCount')) $('flushUserCount').textContent = String(h.registeredUsers || 0);
   $('kDb').textContent = `${(d.dbMode || 'mem').toUpperCase()} · ${h.rssMB || 0} MB`;
   $('maintChk').checked = Boolean(d.maintenance);
   $('autoUpdateChk').checked = Boolean(d.autoUpdate);
@@ -509,6 +526,27 @@ $('autoUpdateChk').addEventListener('change', async () => {
     setUpdateControlsBusy(false);
   }
 });
+
+async function flushHub(scope) {
+  const typed = prompt('This deletes hub records permanently. Type FLUSH to confirm:');
+  if (typed !== 'FLUSH') {
+    if (typed !== null) $('flushMsg').textContent = 'Cancelled — confirmation did not match.';
+    return;
+  }
+  const r = await fetch('/api/admin/flush', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope, confirm: 'FLUSH' }),
+  });
+  const d = await r.json().catch(() => ({}));
+  $('flushMsg').textContent = r.ok && d.ok
+    ? `✅ ${d.message || 'Flushed.'}`
+    : `❌ ${d.error || 'Flush failed'}`;
+  if (r.ok && d.ok) await loadStats();
+}
+$('flushUsersBtn').addEventListener('click', () => flushHub('users'));
+$('flushNodesBtn').addEventListener('click', () => flushHub('nodes'));
+$('flushAllBtn').addEventListener('click', () => flushHub('all'));
 
 $('saveMaintBtn').addEventListener('click', async () => {
   await fetch('/api/admin/settings', {

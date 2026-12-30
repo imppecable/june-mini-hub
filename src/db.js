@@ -164,6 +164,28 @@ async function createHubDb(config, { log = console.log } = {}) {
         return memUsers.size;
     }
 
+    /** Danger zone: wipe every registered hub account. Node-side bots are untouched. */
+    async function clearUsers() {
+        if (mongoDb) {
+            const r = await mongoDb.collection('users').deleteMany({});
+            return Number(r.deletedCount) || 0;
+        }
+        const n = memUsers.size;
+        memUsers.clear();
+        return n;
+    }
+
+    /** Danger zone: drop node records. Workers re-register on their next heartbeat. */
+    async function clearNodes() {
+        if (mongoDb) {
+            const r = await mongoDb.collection('nodes').deleteMany({});
+            return Number(r.deletedCount) || 0;
+        }
+        const n = memNodes.size;
+        memNodes.clear();
+        return n;
+    }
+
     // ─── Worker Nodes ─────────────────────────────────────────────────────────
     async function recordHeartbeat(payload) {
         const nodeId = String(payload?.nodeId || '').trim();
@@ -319,6 +341,8 @@ async function createHubDb(config, { log = console.log } = {}) {
         assignUserNode,
         deleteUser,
         countUsers,
+        clearUsers,
+        clearNodes,
         recordHeartbeat,
         getNode,
         listNodes,

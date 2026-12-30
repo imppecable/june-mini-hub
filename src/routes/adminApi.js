@@ -420,6 +420,31 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
         res.json({ ok: true, removed });
     });
 
+    // Danger zone: flush hub-side records. Requires an explicit confirm token so it
+    // can't be triggered by a stray POST. Node-side bots/sessions are NOT touched —
+    // use the session delete (or the node panel) for those.
+    router.post('/api/admin/flush', requireAdmin, json, async (req, res) => {
+        const scope = String(req.body?.scope || '').trim();
+        const confirm = String(req.body?.confirm || '').trim();
+        if (confirm !== 'FLUSH') {
+            return res.status(400).json({ ok: false, error: 'Type FLUSH to confirm.' });
+        }
+        if (!['users', 'nodes', 'all'].includes(scope)) {
+            return res.status(400).json({ ok: false, error: 'scope must be users, nodes or all.' });
+        }
+        try {
+            let usersDeleted = 0;
+            let nodesDeleted = 0;
+            if (scope === 'users' || scope === 'all') usersDeleted = await db.clearUsers();
+            if (scope === 'nodes' || scope === 'all') nodesDeleted = await db.clearNodes();
+            const message = `Flushed ${scope}: ${usersDeleted} user(s), ${nodesDeleted} node(s) removed.`;
+            log(`[admin] ${message}`);
+            res.json({ ok: true, scope, usersDeleted, nodesDeleted, message });
+        } catch (err) {
+            res.status(500).json({ ok: false, error: err?.message || 'Flush failed' });
+        }
+    });
+
     router.delete('/api/admin/sessions/:phone', requireAdmin, async (req, res) => {
         try {
             const phone = normalizePhone(req.params.phone);
