@@ -12,8 +12,8 @@
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --bg: #08101a; --card: #101c2b; --border: #203349;
-  --text: #eef6ff; --sub: #94adc7; --accent: #00a884; --sky: #38bdf8; --danger: #f87171;
+  --bg: #000000; --card: #0a0a0a; --border: #172554;
+  --text: #f8fafc; --sub: #94a3b8; --accent: #3b82f6; --sky: #38bdf8; --danger: #f87171;
 }
 body {
   min-height: 100vh;
@@ -28,7 +28,7 @@ body {
 .btn.danger { background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
 .login-box { max-width: 380px; margin: 80px auto; }
-.login-box input { width: 100%; background: #0a1420; border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; color: var(--text); font-size: 0.92rem; margin: 10px 0 12px; }
+.login-box input { width: 100%; background: #050505; border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; color: var(--text); font-size: 0.92rem; margin: 10px 0 12px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
 .kpi-val { font-size: 1.4rem; font-weight: 800; }
@@ -38,7 +38,7 @@ table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
 th { color: var(--sub); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.73rem; font-weight: 700; }
-.badge.online, .badge.connected { background: rgba(0, 168, 132, 0.2); color: #6ee7b7; }
+.badge.online, .badge.connected { background: rgba(59, 130, 246, 0.2); color: #7dd3fc; }
 .badge.offline, .badge.disconnected { background: rgba(248, 113, 113, 0.18); color: #fecaca; }
 .badge.proxy { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
 .badge.direct { background: rgba(167, 139, 250, 0.2); color: #ddd6fe; }
@@ -49,19 +49,20 @@ th { color: var(--sub); font-size: 0.74rem; text-transform: uppercase; letter-sp
 .switch-lbl { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
 .switch { position: relative; width: 44px; height: 24px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }
-.switch-track { position: absolute; inset: 0; background: #1e3148; border: 1px solid var(--border); border-radius: 999px; transition: background 0.18s ease, border-color 0.18s ease; }
+.switch-track { position: absolute; inset: 0; background: #111827; border: 1px solid var(--border); border-radius: 999px; transition: background 0.18s ease, border-color 0.18s ease; }
 .switch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #cbd5e1; transition: transform 0.18s ease, background 0.18s ease; }
-.switch input:checked + .switch-track { background: rgba(0, 168, 132, 0.3); border-color: var(--accent); }
+.switch input:checked + .switch-track { background: rgba(59, 130, 246, 0.3); border-color: var(--accent); }
 .switch input:checked + .switch-track::after { transform: translateX(20px); background: var(--accent); }
-.info-banner { margin-top: 12px; padding: 11px 13px; border-radius: 11px; font-size: 0.84rem; line-height: 1.45; border: 1px solid var(--border); background: #0b1624; display: none; }
+.info-banner { margin-top: 12px; padding: 11px 13px; border-radius: 11px; font-size: 0.84rem; line-height: 1.45; border: 1px solid var(--border); background: #050505; display: none; }
 .info-banner.show { display: block; }
 .info-banner.info { border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.09); color: #bae6fd; }
-.info-banner.ok { border-color: rgba(0, 168, 132, 0.5); background: rgba(0, 168, 132, 0.12); color: #a7f3d0; }
+.info-banner.ok { border-color: rgba(59, 130, 246, 0.5); background: rgba(59, 130, 246, 0.12); color: #bae6fd; }
 .info-banner.warn { border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.11); color: #fde68a; }
 .info-banner.error { border-color: rgba(248, 113, 113, 0.45); background: rgba(248, 113, 113, 0.11); color: #fecaca; }
 .commit-list { margin-top: 7px; padding-left: 16px; font-size: 0.78rem; color: var(--sub); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .btn.sky { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #bae6fd; }
+.credit-footer{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-align:center;color:var(--sub,var(--muted,var(--text-secondary,#94a3b8)));font-size:.78rem;margin-top:18px;letter-spacing:.02em}
 </style>
 </head>
 <body>
@@ -106,7 +107,7 @@ th { color: var(--sub); font-size: 0.74rem; text-transform: uppercase; letter-sp
       </p>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <input id="channelUrlInput" type="url" placeholder="https://whatsapp.com/channel/xxxxxxxxxxxxxx"
-               style="flex:1;min-width:260px;padding:9px 12px;border-radius:10px;border:1px solid var(--border,#2a3a37);background:var(--input-bg,#0f1a18);color:inherit;font-size:0.85rem">
+               style="flex:1;min-width:260px;padding:9px 12px;border-radius:10px;border:1px solid var(--border,#172554);background:var(--input-bg,#050505);color:inherit;font-size:0.85rem">
         <button class="btn primary" id="saveChannelBtn" type="button">Save Channel Link</button>
       </div>
       <div id="channelSaveMsg" style="font-size:0.78rem;margin-top:8px;color:var(--sub)"></div>
@@ -449,5 +450,6 @@ $('logoutBtn').addEventListener('click', async () => {
 loadStats();
 setInterval(() => { if ($('dashView').style.display !== 'none') loadStats(); }, 15000);
 </script>
+<div class="credit-footer">© By Odofin Black & SL(supreme Lord)</div>
 </body>
 </html>
