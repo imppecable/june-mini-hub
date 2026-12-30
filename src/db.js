@@ -173,7 +173,7 @@ async function createHubDb(config, { log = console.log } = {}) {
         const activeSessions = Math.max(0, Number(payload.activeSessions) || 0);
         const connectedSessions = Math.max(0, Number(payload.connectedSessions) || 0);
         const sessionList = Array.isArray(payload.sessions) ? payload.sessions.slice(0, 500) : [];
-        const derivedTotal = new Set(sessionList.filter((s) => s && s.state !== 'pairing').map((s) => normalizePhone(s.phone)).filter(isValidPhone)).size;
+        const derivedTotal = new Set(sessionList.filter((s) => s && s.state !== 'pairing' && s.occupiesSlot !== false).map((s) => normalizePhone(s.phone)).filter(isValidPhone)).size;
         const totalSessions = sessionList.length ? derivedTotal : Math.max(activeSessions, Number(payload.totalSessions ?? payload.totalBots) || 0);
         const doc = {
             nodeId,
@@ -216,9 +216,9 @@ async function createHubDb(config, { log = console.log } = {}) {
         // Used slots = every saved bot on the node (incl. disconnected) +
         // in-flight pairings, derived from the heartbeat session list so it
         // matches the dashboard total. Fall back to reported counts.
-        const sessPhones = new Set((Array.isArray(doc.sessions) ? doc.sessions : []).map((s) => normalizePhone(s?.phone)).filter(isValidPhone));
+        const sessPhones = new Set((Array.isArray(doc.sessions) ? doc.sessions : []).filter((s) => s?.occupiesSlot !== false).map((s) => normalizePhone(s?.phone)).filter(isValidPhone));
         const usedSessions = Math.max(sessPhones.size, Number(doc.usedSessions) || 0, sessPhones.size ? 0 : Math.max(Number(doc.totalSessions) || 0, Number(doc.activeSessions) || 0));
-        const freeSlots = Math.max(0, (Number(doc.maxSessions) || 0) - usedSessions);
+        const freeSlots = Math.max(0, Math.min(2000, Math.max(1, Math.floor(Number(doc.maxSessions)) || 100)) - usedSessions);
         return {
             ...doc,
             alive,
