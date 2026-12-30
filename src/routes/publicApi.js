@@ -94,7 +94,7 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
                 return res.status(503).json({ ok: false, error: 'Server is in maintenance mode. Please check back soon.' });
             }
 
-            const ipHit = pairIpLimiter.check(getClientIp(req));
+            const ipHit = pairIpLimiter.peek(getClientIp(req));
             if (!ipHit.allowed) {
                 res.setHeader('Retry-After', String(ipHit.retryAfterSec));
                 return res.status(429).json({
@@ -116,7 +116,7 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
             const pwdErr = password ? auth.validatePasswordStrength(password, phone) : null;
             if (pwdErr) return res.status(400).json({ ok: false, error: pwdErr });
 
-            const phoneHit = pairPhoneLimiter.check(phone);
+            const phoneHit = pairPhoneLimiter.peek(phone);
             if (!phoneHit.allowed) {
                 res.setHeader('Retry-After', String(phoneHit.retryAfterSec));
                 return res.status(429).json({
@@ -142,15 +142,24 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
                 method: 'POST',
                 headers: workerHeaders(),
                 body: JSON.stringify({ phone }),
-                signal: AbortSignal.timeout(30000),
+                signal: AbortSignal.timeout(60000),
             });
             const wd = await wr.json().catch(() => ({ ok: false, error: 'Worker returned invalid JSON' }));
             if (!wr.ok || !wd.ok) {
-                return res.status(wr.status || 502).json({
+                const secretErr = wr.status === 403;
+                return res.status(secretErr ? 502 : (wr.status || 502)).json({
                     ok: false,
-                    error: wd.error || `Worker ${target.nodeId} could not generate a pairing code.`,
+                    error: secretErr
+                        ? 'Worker rejected the hub (CLUSTER_SECRET mismatch). Set the same CLUSTER_SECRET on hub and worker, then redeploy both.'
+                        : (wd.error || `Worker ${target.nodeId} could not generate a pairing code.`),
                 });
             }
+            if (!wd.alreadyConnected && !wd.code) {
+                return res.status(502).json({ ok: false, error: 'Worker returned no pairing code. Please try again.' });
+            }
+            // Only a successfully issued code counts against the rate limit,
+            // so failed attempts never lock the user out of pairing.
+            if (!wd.alreadyConnected) { pairIpLimiter.record(getClientIp(req)); pairPhoneLimiter.record(phone); }
 
             if (wd.alreadyConnected) {
                 // Already paired: chat requires the account password.

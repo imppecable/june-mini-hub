@@ -16,7 +16,7 @@ function numEnv(name, fallback, min = 0) {
 
 function createConfig(overrides = {}) {
     const cookieSecret = overrides.cookieSecret || process.env.COOKIE_SECRET || crypto.randomBytes(32).toString('hex');
-    const clusterSecret = overrides.clusterSecret ?? (process.env.CLUSTER_SECRET || '');
+    const clusterSecret = String(overrides.clusterSecret ?? (process.env.CLUSTER_SECRET || '')).trim();
     let adminPassword = overrides.adminPassword || process.env.ADMIN_PASSWORD || '';
     let generatedAdminPassword = false;
     if (!adminPassword) {
@@ -39,9 +39,9 @@ function createConfig(overrides = {}) {
         adminPassword,
         generatedAdminPassword,
 
-        pairRateIpMax: overrides.pairRateIpMax ?? numEnv('PAIR_RATE_IP_MAX', 5, 1),
+        pairRateIpMax: overrides.pairRateIpMax ?? numEnv('PAIR_RATE_IP_MAX', 20, 1),
         pairRateIpWindowMs: (overrides.pairRateIpWindowSec ?? numEnv('PAIR_RATE_IP_WINDOW_SEC', 600, 10)) * 1000,
-        pairRatePhoneMax: overrides.pairRatePhoneMax ?? numEnv('PAIR_RATE_PHONE_MAX', 3, 1),
+        pairRatePhoneMax: overrides.pairRatePhoneMax ?? numEnv('PAIR_RATE_PHONE_MAX', 10, 1),
         pairRatePhoneWindowMs: (overrides.pairRatePhoneWindowSec ?? numEnv('PAIR_RATE_PHONE_WINDOW_SEC', 600, 10)) * 1000,
         loginRateIpMax: overrides.loginRateIpMax ?? numEnv('LOGIN_RATE_IP_MAX', 10, 1),
         loginRateIpWindowMs: (overrides.loginRateIpWindowSec ?? numEnv('LOGIN_RATE_IP_WINDOW_SEC', 900, 10)) * 1000,
