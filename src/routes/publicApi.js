@@ -246,7 +246,15 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
         try {
             const phone = normalizePhone(req.params.phone);
             if (!isValidPhone(phone)) return res.status(400).json({ ok: false, error: 'Invalid phone number' });
-            const node = await db.findNodeForPhone(phone);
+            let node = await db.findNodeForPhone(phone);
+            // A just-paired number may not be in any heartbeat yet: the
+            // claim token knows which node issued its code — poll that node
+            // directly instead of reporting not_found / never claiming.
+            const earlyToken = String(req.headers['x-pair-token'] || req.query?.pairToken || '');
+            const earlyRec = earlyToken ? pendingPair.get(hashPairToken(earlyToken)) : null;
+            if ((!node || !node.internalUrl) && earlyRec && earlyRec.phone === phone && earlyRec.internalUrl) {
+                node = { nodeId: earlyRec.nodeId, internalUrl: earlyRec.internalUrl, directPublicUrl: earlyRec.directPublicUrl || '' };
+            }
             if (!node || !node.internalUrl) {
                 return res.json({ ok: true, phone, status: 'not_found', connected: false });
             }

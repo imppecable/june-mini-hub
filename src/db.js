@@ -285,7 +285,11 @@ async function createHubDb(config, { log = console.log } = {}) {
             .filter((n) => n.alive && !n.maintenance && n.workerUrl && (includeFull || n.freeSlots > 0))
             .sort((a, b) => (b.freeSlots - a.freeSlots) || (Number(b.lastHeartbeatAt || 0) - Number(a.lastHeartbeatAt || 0)))
             .filter((n) => {
-                const key = String(n.workerUrl).trim().toLowerCase().replace(/\/+$/, '');
+                // Dedupe by nodeId ONLY: distinct workers commonly share an
+                // internal URL (http://127.0.0.1:3000) — URL dedupe hid
+                // every other node, so another number could not pair when
+                // the first node was full.
+                const key = String(n.nodeId || n.workerUrl);
                 if (seen.has(key)) return false;
                 seen.add(key);
                 return true;
