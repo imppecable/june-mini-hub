@@ -127,15 +127,26 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
                 });
             }
 
-            // Prefer user's existing online worker if already assigned; otherwise pick least-loaded node!
-            let target = await db.findNodeForPhone(phone);
-            // A bot already saved on a node keeps its slot there: re-pairing it
-            // must stay on its home node even when that node shows 0 free.
-            const isHomeNode = Boolean(target && ((target.phones || []).includes(phone) || (target.sessions || []).some((s) => String(s?.phone || '').replace(/\D/g, '') === phone)));
-            if (!target || !target.alive || target.maintenance || !target.workerUrl || (!isHomeNode && target.freeSlots <= 0)) {
-                target = await db.pickBestNode();
+            // Node selection: a bot already saved on a node re-pairs only on
+            // its home node (it owns its slot there, even at 0 free). A NEW
+            // number tries every candidate node in turn — one full, stale,
+            // duplicate or unreachable node must never block pairing another
+            // number while other nodes have slots.
+            const home = await db.findNodeForPhone(phone);
+            const isHomeNode = Boolean(home && ((home.phones || []).includes(phone) || (home.sessions || []).some((x) => String(x?.phone || '').replace(/\D/g, '') === phone)));
+            let candidates = [];
+            if (isHomeNode && home.alive && !home.maintenance && home.workerUrl) {
+                candidates = [home];
+            } else if (typeof db.listPairingNodes === 'function') {
+                candidates = await db.listPairingNodes();
+                // Heartbeat counts can be stale/wrong: if every node merely
+                // LOOKS full, still ask the workers — they know their slots.
+                if (!candidates.length) candidates = await db.listPairingNodes({ includeFull: true });
+            } else {
+                const best = await db.pickBestNode();
+                if (best) candidates = [best];
             }
-            if (!target) {
+            if (!candidates.length) {
                 const nodes = await db.listNodes().catch(() => []);
                 const alive = nodes.filter((n) => n.alive && !n.maintenance && n.workerUrl);
                 return res.status(503).json({
@@ -146,25 +157,38 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
                 });
             }
 
-            const wr = await doFetch(`${target.workerUrl || target.internalUrl}/internal/pair`, {
-                method: 'POST',
-                headers: workerHeaders(),
-                body: JSON.stringify({ phone }),
-                signal: AbortSignal.timeout(60000),
-            });
-            const wd = await wr.json().catch(() => ({ ok: false, error: 'Worker returned invalid JSON' }));
-            if (!wr.ok || !wd.ok) {
-                const secretErr = wr.status === 403;
-                return res.status(secretErr ? 502 : (wr.status || 502)).json({
-                    ok: false,
-                    error: secretErr
-                        ? 'Worker rejected the hub (CLUSTER_SECRET mismatch). Set the same CLUSTER_SECRET on hub and worker, then redeploy both.'
-                        : (wd.error || `Worker ${target.nodeId} could not generate a pairing code.`),
-                });
+            let target = null;
+            let wd = null;
+            let lastFail = null;
+            for (const candidate of candidates) {
+                try {
+                    const wr = await doFetch(`${candidate.workerUrl || candidate.internalUrl}/internal/pair`, {
+                        method: 'POST',
+                        headers: workerHeaders(),
+                        body: JSON.stringify({ phone }),
+                        signal: AbortSignal.timeout(60000),
+                    });
+                    const data = await wr.json().catch(() => ({ ok: false, error: 'Worker returned invalid JSON' }));
+                    if (wr.ok && data.ok && (data.alreadyConnected || data.code)) {
+                        target = candidate;
+                        wd = data;
+                        break;
+                    }
+                    lastFail = {
+                        status: wr.status === 403 ? 502 : (wr.status || 502),
+                        error: wr.status === 403
+                            ? 'Worker rejected the hub (CLUSTER_SECRET mismatch). Set the same CLUSTER_SECRET on hub and worker, then redeploy both.'
+                            : (data.error || (data.ok ? 'Worker returned no pairing code. Please try again.' : `Worker ${candidate.nodeId} could not generate a pairing code.`)),
+                    };
+                    if (wr.status === 400) break;
+                } catch (err) {
+                    lastFail = { status: 502, error: `Worker ${candidate.nodeId} unreachable. Please try again shortly.` };
+                }
             }
-            if (!wd.alreadyConnected && !wd.code) {
-                return res.status(502).json({ ok: false, error: 'Worker returned no pairing code. Please try again.' });
+            if (!target) {
+                return res.status(lastFail?.status || 503).json({ ok: false, error: lastFail?.error || 'All server nodes are currently full. Please try again later.' });
             }
+
             // Only a successfully issued code counts against the rate limit,
             // so failed attempts never lock the user out of pairing.
             if (!wd.alreadyConnected) { pairIpLimiter.record(getClientIp(req)); pairPhoneLimiter.record(phone); }

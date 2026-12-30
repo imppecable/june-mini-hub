@@ -124,6 +124,7 @@ async function createHubApp(overrides = {}) {
         res.setHeader('Cache-Control', 'no-store');
         res.sendFile(path.join(PUBLIC_DIR, file));
     };
+    app.get('/logo.jpg', (req, res) => { res.setHeader('Cache-Control', 'public, max-age=86400'); res.sendFile(path.join(PUBLIC_DIR, 'logo.jpg')); });
     app.get('/', sendHtml('index.html'));
     app.get('/login', sendHtml('login.html'));
     app.get('/admin', sendHtml('admin.html'));

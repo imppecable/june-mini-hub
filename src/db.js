@@ -183,6 +183,8 @@ async function createHubDb(config, { log = console.log } = {}) {
             activeSessions,
             connectedSessions,
             totalSessions,
+            usedSessions: Math.max(0, Number(payload.usedSessions) || 0),
+            reportedFreeSlots: Math.max(0, Number(payload.freeSlots) || 0),
             maintenance: Boolean(payload.maintenance),
             gitCommit: String(payload.gitCommit || '').trim().slice(0, 40),
             gitBranch: String(payload.gitBranch || '').trim().slice(0, 60),
@@ -215,7 +217,7 @@ async function createHubDb(config, { log = console.log } = {}) {
         // in-flight pairings, derived from the heartbeat session list so it
         // matches the dashboard total. Fall back to reported counts.
         const sessPhones = new Set((Array.isArray(doc.sessions) ? doc.sessions : []).map((s) => normalizePhone(s?.phone)).filter(isValidPhone));
-        const usedSessions = sessPhones.size || Math.max(0, Number(doc.usedSessions) || 0, Number(doc.totalSessions) || 0, Number(doc.activeSessions) || 0);
+        const usedSessions = Math.max(sessPhones.size, Number(doc.usedSessions) || 0, sessPhones.size ? 0 : Math.max(Number(doc.totalSessions) || 0, Number(doc.activeSessions) || 0));
         const freeSlots = Math.max(0, (Number(doc.maxSessions) || 0) - usedSessions);
         return {
             ...doc,
@@ -254,20 +256,44 @@ async function createHubDb(config, { log = console.log } = {}) {
     async function findNodeForPhone(rawPhone) {
         const phone = normalizePhone(rawPhone);
         if (!isValidPhone(phone)) return null;
+        // A node actually holding this bot wins over a stale user->node
+        // assignment (renamed/redeployed nodes left users pointing at a
+        // full or dead node, blocking pairing another number).
+        const nodes = await listNodes();
+        const containing = nodes
+            .filter((n) => (Array.isArray(n.phones) && n.phones.includes(phone))
+                || (Array.isArray(n.sessions) && n.sessions.some((x) => normalizePhone(x?.phone) === phone)))
+            .sort((a, b) => (Number(b.alive) - Number(a.alive)) || (Number(b.lastHeartbeatAt || 0) - Number(a.lastHeartbeatAt || 0)));
+        if (containing[0]) return containing[0];
         const user = await getUser(phone);
         if (user?.nodeId) {
             const byUser = await getNode(user.nodeId);
             if (byUser) return byUser;
         }
+        return null;
+    }
+
+    // Pairing candidates: alive, not maintenance, deduped by worker URL
+    // (duplicate registrations of one worker must not be tried/counted
+    // twice), most free slots first. includeFull also returns full-looking
+    // nodes as a last resort: heartbeat slot counts can be stale, and the
+    // worker itself is the source of truth on capacity.
+    async function listPairingNodes({ includeFull = false } = {}) {
         const nodes = await listNodes();
-        return nodes.find((n) => Array.isArray(n.phones) && n.phones.includes(phone)) || null;
+        const seen = new Set();
+        return nodes
+            .filter((n) => n.alive && !n.maintenance && n.workerUrl && (includeFull || n.freeSlots > 0))
+            .sort((a, b) => (b.freeSlots - a.freeSlots) || (Number(b.lastHeartbeatAt || 0) - Number(a.lastHeartbeatAt || 0)))
+            .filter((n) => {
+                const key = String(n.workerUrl).trim().toLowerCase().replace(/\/+$/, '');
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            });
     }
 
     async function pickBestNode() {
-        const nodes = await listNodes();
-        const eligible = nodes
-            .filter((n) => n.alive && !n.maintenance && n.workerUrl && n.freeSlots > 0)
-            .sort((a, b) => b.freeSlots - a.freeSlots);
+        const eligible = await listPairingNodes();
         return eligible[0] || null;
     }
 
@@ -294,6 +320,7 @@ async function createHubDb(config, { log = console.log } = {}) {
         listNodes,
         deleteNode,
         findNodeForPhone,
+        listPairingNodes,
         pickBestNode,
         close,
     };
