@@ -295,6 +295,10 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
                 phone,
                 status: wd.status || 'not_found',
                 connected,
+                // Fresh reissued code, only for the browser that requested
+                // pairing (claim token) — never for a bare phone poll.
+                code: claim && !connected ? (wd.code || null) : null,
+                expiresInSec: claim ? (wd.expiresInSec ?? null) : null,
                 requireLogin: connected && webUrl === '/login',
                 generatedPassword,
                 nodeId: node.nodeId,
