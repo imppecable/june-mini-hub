@@ -3,6 +3,7 @@
 const express = require('express');
 const { createRateLimiter, getClientIp } = require('../rateLimit');
 const { normalizePhone, isValidPhone } = require('../auth');
+const { summarizeBotTotals } = require('../botTotals');
 
 function createPublicRouter({ config, auth, db, fetchImpl }) {
     const doFetch = fetchImpl || global.fetch;
@@ -42,10 +43,7 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
     router.get('/api/hub/status', async (req, res) => {
         try {
             const [settings, nodes] = await Promise.all([db.getSettings(), db.listNodes()]);
-            const online = nodes.filter((n) => n.alive);
-            const activeSessions = online.reduce((sum, n) => sum + (Number(n.activeSessions) || 0), 0);
-            const connectedSessions = online.reduce((sum, n) => sum + (Number(n.connectedSessions) || 0), 0);
-            const totalCapacity = online.reduce((sum, n) => sum + (Number(n.maxSessions) || 0), 0);
+            const totals = summarizeBotTotals(nodes);
             const me = auth.readUserCookie(req);
 
             res.json({
@@ -55,12 +53,14 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
                 // from /admin without redeploying.
                 whatsappChannelUrl: String(settings.whatsappChannelUrl || config.whatsappChannelUrl || '').trim(),
                 maintenance: Boolean(settings.maintenance),
-                activeSessions,
-                connectedSessions,
-                totalCapacity,
-                freeSlots: Math.max(0, totalCapacity - activeSessions),
-                onlineNodes: online.length,
-                totalNodes: nodes.length,
+                totalBots: totals.totalBots,
+                totalSessions: totals.totalSessions,
+                activeSessions: totals.activeSessions,
+                connectedSessions: totals.connectedSessions,
+                totalCapacity: totals.totalCapacity,
+                freeSlots: totals.freeSlots,
+                onlineNodes: totals.onlineNodes,
+                totalNodes: totals.totalNodes,
                 loggedInPhone: me?.phone || null,
                 dbMode: db.mode,
             });

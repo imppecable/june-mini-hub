@@ -161,7 +161,7 @@ button:focus-visible, .btn:focus-visible, a[class*="btn"]:focus-visible {
     </div>
 
     <div class="grid">
-      <div class="kpi"><div class="kpi-val" id="kBots">--</div><div class="kpi-lbl">Connected / Active</div></div>
+      <div class="kpi"><div class="kpi-val" id="kBots">--</div><div class="kpi-lbl">Total Bots</div></div>
       <div class="kpi"><div class="kpi-val" id="kNodes">--</div><div class="kpi-lbl">Online Nodes</div></div>
       <div class="kpi"><div class="kpi-val" id="kUsers">--</div><div class="kpi-lbl">Registered Users</div></div>
       <div class="kpi"><div class="kpi-val" id="kDb">--</div><div class="kpi-lbl">Hub DB · RAM</div></div>
@@ -257,7 +257,7 @@ async function loadStats() {
 
   const t = d.totals || {};
   const h = d.hub || {};
-  $('kBots').textContent = `${t.connectedSessions || 0} / ${t.activeSessions || 0} (cap ${t.totalCapacity || 0})`;
+  $('kBots').textContent = String(t.totalBots ?? t.totalSessions ?? t.activeSessions ?? 0);
   $('kNodes').textContent = `${t.onlineNodes || 0} / ${t.totalNodes || 0}`;
   $('kUsers').textContent = String(h.registeredUsers || 0);
   $('kDb').textContent = `${(d.dbMode || 'mem').toUpperCase()} · ${h.rssMB || 0} MB`;
@@ -292,7 +292,7 @@ async function loadStats() {
         <td><span class="badge ${n.alive ? 'online' : 'offline'}">${n.alive ? 'online' : 'offline'}</span></td>
         <td><span class="badge ver">${esc(verLabel)}</span></td>
         <td><span class="badge ${n.routingMode}">${n.routingMode.toUpperCase()}</span></td>
-        <td>${n.activeSessions} / ${n.maxSessions}</td>
+        <td>${n.totalSessions ?? n.activeSessions} bots · ${n.connectedSessions || 0} online / cap ${n.maxSessions}</td>
         <td>${n.memMB || 0} MB</td>
         <td>${fmtSec(n.uptimeSec)}</td>
         <td style="display:flex;gap:6px;flex-wrap:wrap">

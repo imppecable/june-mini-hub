@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { summarizeBotTotals } = require('../botTotals');
 const { createRateLimiter, getClientIp } = require('../rateLimit');
 const { normalizePhone } = require('../auth');
 
@@ -306,10 +307,7 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
                 db.listNodes(),
                 db.countUsers(),
             ]);
-            const online = nodes.filter((n) => n.alive);
-            const activeSessions = online.reduce((s, n) => s + (Number(n.activeSessions) || 0), 0);
-            const connectedSessions = online.reduce((s, n) => s + (Number(n.connectedSessions) || 0), 0);
-            const totalCapacity = online.reduce((s, n) => s + (Number(n.maxSessions) || 0), 0);
+            const totals = summarizeBotTotals(nodes);
 
             const allSessions = [];
             for (const n of nodes) {
@@ -334,11 +332,14 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
                     registeredUsers,
                 },
                 totals: {
-                    activeSessions,
-                    connectedSessions,
-                    totalCapacity,
-                    onlineNodes: online.length,
-                    totalNodes: nodes.length,
+                    totalBots: totals.totalBots,
+                    totalSessions: totals.totalSessions,
+                    activeSessions: totals.activeSessions,
+                    connectedSessions: totals.connectedSessions,
+                    totalCapacity: totals.totalCapacity,
+                    freeSlots: totals.freeSlots,
+                    onlineNodes: totals.onlineNodes,
+                    totalNodes: totals.totalNodes,
                 },
                 nodes,
                 sessions: allSessions,

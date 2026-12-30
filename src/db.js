@@ -172,6 +172,9 @@ async function createHubDb(config, { log = console.log } = {}) {
         const maxSessions = Math.max(1, Number(payload.maxSessions) || 100);
         const activeSessions = Math.max(0, Number(payload.activeSessions) || 0);
         const connectedSessions = Math.max(0, Number(payload.connectedSessions) || 0);
+        const sessionList = Array.isArray(payload.sessions) ? payload.sessions.slice(0, 500) : [];
+        const derivedTotal = new Set(sessionList.filter((s) => s && s.state !== 'pairing').map((s) => normalizePhone(s.phone)).filter(isValidPhone)).size;
+        const totalSessions = sessionList.length ? derivedTotal : Math.max(activeSessions, Number(payload.totalSessions ?? payload.totalBots) || 0);
         const doc = {
             nodeId,
             internalUrl: String(payload.internalUrl || '').trim().replace(/\/+$/, ''),
@@ -179,6 +182,7 @@ async function createHubDb(config, { log = console.log } = {}) {
             maxSessions,
             activeSessions,
             connectedSessions,
+            totalSessions,
             maintenance: Boolean(payload.maintenance),
             gitCommit: String(payload.gitCommit || '').trim().slice(0, 40),
             gitBranch: String(payload.gitBranch || '').trim().slice(0, 60),
@@ -187,7 +191,7 @@ async function createHubDb(config, { log = console.log } = {}) {
             heapUsedMB: Math.max(0, Number(payload.heapUsedMB) || 0),
             uptimeSec: Math.max(0, Number(payload.uptimeSec) || 0),
             phones: Array.isArray(payload.phones) ? payload.phones.map(normalizePhone).filter(isValidPhone) : [],
-            sessions: Array.isArray(payload.sessions) ? payload.sessions.slice(0, 500) : [],
+            sessions: sessionList,
             lastHeartbeatAt: now,
         };
 

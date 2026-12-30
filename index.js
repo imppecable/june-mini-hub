@@ -14,6 +14,8 @@ const { proxyToWorker, proxyWsToWorker } = require('./src/proxy');
 const { createInternalRouter } = require('./src/routes/internalApi');
 const { createPublicRouter } = require('./src/routes/publicApi');
 const { createAdminRouter } = require('./src/routes/adminApi');
+const { createSelfPinger } = require('./src/selfPing');
+const { summarizeBotTotals } = require('./src/botTotals');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const WEBCHAT_ASSETS_DIR = path.join(PUBLIC_DIR, 'webchat-assets');
@@ -97,13 +99,15 @@ async function createHubApp(overrides = {}) {
     // Lightweight health check for Render & Uptime monitors.
     app.get('/health', async (req, res) => {
         const nodes = await db.listNodes();
-        const online = nodes.filter((n) => n.alive);
+        const totals = summarizeBotTotals(nodes);
         res.json({
             ok: true,
             role: 'coordinator',
             dbMode: db.mode,
-            onlineNodes: online.length,
-            totalNodes: nodes.length,
+            totalBots: totals.totalBots,
+            connectedSessions: totals.connectedSessions,
+            onlineNodes: totals.onlineNodes,
+            totalNodes: totals.totalNodes,
             uptimeSec: Math.floor(process.uptime()),
         });
     });
@@ -242,6 +246,13 @@ async function startHubServer(overrides = {}) {
         server.listen(ctx.config.port, ctx.config.host, resolve);
     });
 
+    const selfPinger = createSelfPinger({
+        url: ctx.config.selfPingEnabled ? ctx.config.selfPingUrl : '',
+        intervalMs: ctx.config.selfPingIntervalMs,
+        fetchImpl: overrides.fetchImpl,
+        label: 'hub',
+    });
+    selfPinger.start();
     const addr = server.address();
     const port = typeof addr === 'object' && addr ? addr.port : ctx.config.port;
 
@@ -259,6 +270,7 @@ async function startHubServer(overrides = {}) {
     }
 
     async function stop() {
+        selfPinger.stop();
         const closing = new Promise((resolve) => server.close(() => resolve()));
         for (const s of upgradeSockets) {
             try { s.destroy(); } catch (_) {}
