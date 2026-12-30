@@ -1199,7 +1199,7 @@ $('pairForm').addEventListener('submit', async (ev) => {
 
     if (d.alreadyConnected) {
       $('codeArea').style.display = 'none';
-      $('pollStatus').textContent = `✓ Already connected on ${d.nodeId}!`;
+      $('pollStatus').textContent = `✓ Already connected on ${d.nodeId}! Sign in with your password to open chat.`;
       $('pollStatus').className = 'poll-status connected';
       $('goChatBtn').href = d.webUrl || '/api/hub/open';
       $('goChatBtn').style.display = 'inline-flex';
@@ -1215,10 +1215,11 @@ $('pairForm').addEventListener('submit', async (ev) => {
 
     pollTimer = setInterval(async () => {
       try {
-        const pr = await fetch(`/api/hub/pair/${encodeURIComponent(d.phone)}`, { cache: 'no-store' });
+        const pr = await fetch(`/api/hub/pair/${encodeURIComponent(d.phone)}`, { cache: 'no-store', headers: d.pairToken ? { 'x-pair-token': d.pairToken } : {} });
         const pd = await pr.json();
         if (pd.connected || pd.status === 'connected') {
           stopPolling();
+          showGeneratedPwd(pd.phone || d.phone, pd.generatedPassword);
           $('pollStatus').textContent = `✓ Connected on ${pd.nodeId || d.nodeId}!`;
           $('pollStatus').className = 'poll-status connected';
           $('goChatBtn').href = pd.webUrl || '/api/hub/open';

@@ -266,7 +266,8 @@ function createAuthHelper(config) {
     }
 
     function verifyClusterHeader(req) {
-        if (!config.clusterSecret) return true;
+        // Fail closed: without CLUSTER_SECRET no worker/internal caller is trusted.
+        if (!config.clusterSecret) return false;
         return safeEqual(req?.headers?.['x-cluster-secret'], config.clusterSecret);
     }
 

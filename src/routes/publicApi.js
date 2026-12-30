@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const express = require('express');
 const { createRateLimiter, getClientIp } = require('../rateLimit');
 const { normalizePhone, isValidPhone } = require('../auth');
@@ -24,6 +25,22 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
         }
     }, 60 * 1000);
     qrSweep.unref?.();
+
+    // Pending pairing-code claims: pairTokenHash -> { phone, password, nodeId,
+    // internalUrl, directPublicUrl, generatedPassword, claimed, createdAt }.
+    // A chat session cookie is issued ONLY after WhatsApp confirms pairing
+    // and the browser that requested the code claims it with this token.
+    // Requesting a code for someone else's number therefore grants nothing
+    // and never overwrites their password.
+    const pendingPair = new Map();
+    const pairSweep = setInterval(() => {
+        const cutoff = Date.now() - 10 * 60 * 1000;
+        for (const [id, rec] of pendingPair.entries()) {
+            if (rec.createdAt < cutoff) pendingPair.delete(id);
+        }
+    }, 60 * 1000);
+    pairSweep.unref?.();
+    const hashPairToken = (t) => crypto.createHash('sha256').update(String(t || '')).digest('hex');
 
     function workerHeaders() {
         const h = { 'Content-Type': 'application/json' };
@@ -135,24 +152,48 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
                 });
             }
 
-            const { generatedPassword } = await db.upsertUser({
+            if (wd.alreadyConnected) {
+                // Already paired: chat requires the account password.
+                // Never issue a session or change the password from pairing.
+                return res.json({
+                    ok: true,
+                    phone,
+                    code: null,
+                    alreadyConnected: true,
+                    requireLogin: true,
+                    status: 'connected',
+                    expiresInSec: 0,
+                    generatedPassword: null,
+                    nodeId: target.nodeId,
+                    routingMode: target.routingMode,
+                    webUrl: '/login',
+                });
+            }
+
+            const pairToken = crypto.randomBytes(24).toString('base64url');
+            pendingPair.set(hashPairToken(pairToken), {
                 phone,
                 password: password || null,
                 nodeId: target.nodeId,
+                internalUrl: target.internalUrl,
+                directPublicUrl: target.directPublicUrl || '',
+                generatedPassword: null,
+                claimed: false,
+                createdAt: Date.now(),
             });
-            auth.issueUserCookie(req, res, phone);
 
             return res.json({
                 ok: true,
                 phone,
                 code: wd.code || null,
-                alreadyConnected: Boolean(wd.alreadyConnected),
+                pairToken,
+                alreadyConnected: false,
                 status: wd.status || 'pairing',
                 expiresInSec: wd.expiresInSec || 120,
-                generatedPassword,
+                generatedPassword: null,
                 nodeId: target.nodeId,
                 routingMode: target.routingMode,
-                webUrl: target.directPublicUrl ? '/api/hub/open' : '/chat',
+                webUrl: '/login',
             });
         } catch (err) {
             res.status(err?.status || 500).json({ ok: false, error: err?.message || 'Pairing failed' });
@@ -174,15 +215,42 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
             });
             const wd = await wr.json().catch(() => ({ status: 'not_found', connected: false }));
             const connected = Boolean(wd.connected || wd.status === 'connected');
+
+            // Claim: only the browser holding the one-time pair token (or an
+            // already signed-in session for this same number) may receive a
+            // chat session / SSO link. Knowing the phone number is not enough.
+            const pairToken = String(req.headers['x-pair-token'] || req.query?.pairToken || '');
+            const rec = pairToken ? pendingPair.get(hashPairToken(pairToken)) : null;
+            const claim = rec && rec.phone === phone && Date.now() - rec.createdAt < 10 * 60 * 1000 ? rec : null;
+            const me = auth.readUserCookie(req);
+            let webUrl = '/login';
+            let generatedPassword = null;
+            if (connected && claim) {
+                if (!claim.claimed) {
+                    const up = await db.upsertUser({
+                        phone,
+                        password: claim.password,
+                        nodeId: claim.nodeId || node.nodeId,
+                    });
+                    claim.generatedPassword = up.generatedPassword;
+                    claim.claimed = true;
+                }
+                generatedPassword = claim.generatedPassword;
+                auth.issueUserCookie(req, res, phone);
+                webUrl = resolveWebUrl(node, phone);
+            } else if (connected && me?.phone === phone) {
+                webUrl = resolveWebUrl(node, phone);
+            }
             return res.json({
                 ok: true,
                 phone,
                 status: wd.status || 'not_found',
-                name: wd.name || '',
                 connected,
+                requireLogin: connected && webUrl === '/login',
+                generatedPassword,
                 nodeId: node.nodeId,
                 routingMode: node.routingMode,
-                webUrl: connected ? resolveWebUrl(node, phone) : (node.directPublicUrl ? '/api/hub/open' : '/chat'),
+                webUrl,
             });
         } catch (err) {
             res.status(502).json({ ok: false, error: err?.message || 'Worker poll failed' });
@@ -361,12 +429,31 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
     router.post('/api/hub/accounts/switch', json, async (req, res) => {
         try {
             const phone = normalizePhone(req.body?.phone || req.body?.number);
+            const password = typeof req.body?.password === 'string' ? req.body.password : '';
             if (!isValidPhone(phone)) {
                 return res.status(400).json({ ok: false, error: 'Invalid WhatsApp number.' });
             }
-            const switched = auth.switchUserAccount(req, res, phone);
+            // Switching accounts always asks for that account's password.
+            if (!password) {
+                return res.status(401).json({ ok: false, error: 'Enter the password for this account.', passwordRequired: true });
+            }
+            const ip = getClientIp(req);
+            const ipHit = loginIpLimiter.peek(ip);
+            const acctHit = loginAccountLimiter.peek(phone);
+            const blocked = !ipHit.allowed ? ipHit : (!acctHit.allowed ? acctHit : null);
+            if (blocked) {
+                res.setHeader('Retry-After', String(blocked.retryAfterSec));
+                return res.status(429).json({ ok: false, error: `Too many failed login attempts. Account locked, wait ${blocked.retryAfterSec}s.` });
+            }
+            const user = await db.verifyUserLogin(phone, password);
+            if (!user) {
+                loginIpLimiter.record(ip); loginAccountLimiter.record(phone);
+                return res.status(401).json({ ok: false, error: 'Invalid WhatsApp number or password.', passwordRequired: true });
+            }
+            loginAccountLimiter.reset(phone);
+            const switched = auth.switchUserAccount(req, res, phone) || (auth.issueUserCookie(req, res, phone), { phone });
             if (!switched) {
-                return res.status(401).json({ ok: false, error: 'Account is not signed in on this browser. Sign in with password first.' });
+                return res.status(401).json({ ok: false, error: 'Sign in with password first.', passwordRequired: true });
             }
             const node = await db.findNodeForPhone(phone);
             return res.json({
@@ -391,7 +478,7 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
     });
 
     router.destroyLimiters = () => {
-        try { clearInterval(qrSweep); } catch (_) {}
+        try { clearInterval(qrSweep); clearInterval(pairSweep); } catch (_) {}
         pairIpLimiter.destroy();
         pairPhoneLimiter.destroy();
         loginIpLimiter.destroy(); loginAccountLimiter.destroy();

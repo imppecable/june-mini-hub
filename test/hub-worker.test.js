@@ -204,7 +204,7 @@ test('End-to-End Hub <-> Workers: Heartbeat registration, Proxy Mode, Direct Mod
         assert.equal(pairD.status, 200);
         assert.equal(pairD.json.nodeId, 'Node-Direct-2');
         assert.equal(pairD.json.routingMode, 'direct');
-        assert.equal(pairD.json.webUrl, '/api/hub/open');
+        assert.equal(pairD.json.webUrl, '/login'); assert.ok(pairD.json.pairToken);
 
         // Connect User D on Worker 2 & inject a private message
         const sockD = mockW2.sockets.get('2348022223333');
@@ -220,6 +220,7 @@ test('End-to-End Hub <-> Workers: Heartbeat registration, Proxy Mode, Direct Mod
             }],
         });
 
+        { const claim = await req(hubUrl, `/api/hub/pair/${'2348022223333'}`, { headers: { 'x-pair-token': pairD.json.pairToken } }); assert.ok(claim.cookie.includes('june_hub_session=')); }
         // Login on Render Hub returns Direct Mode /sso?token=... URL straight to Worker 2!
         const loginD = await req(hubUrl, '/api/hub/login', {
             method: 'POST',
@@ -251,14 +252,15 @@ test('End-to-End Hub <-> Workers: Heartbeat registration, Proxy Mode, Direct Mod
         assert.equal(pairP.status, 200);
         assert.equal(pairP.json.nodeId, 'Node-Proxy-1');
         assert.equal(pairP.json.routingMode, 'proxy');
-        assert.equal(pairP.json.webUrl, '/chat');
-        const hubCookieP = pairP.cookie;
+        assert.equal(pairP.json.webUrl, '/login'); assert.ok(pairP.json.pairToken);
+        let hubCookieP = ''; // claimed after WhatsApp confirms pairing
 
         // Connect User P on Worker 1 & inject a private message
         const sockP = mockW1.sockets.get('2348033334444');
         sockP.user = { id: '2348033334444:1@s.whatsapp.net', name: 'Proxy User' };
         sockP.authState.creds.registered = true;
         sockP.ev.emit('connection.update', { connection: 'open' });
+        { const claim = await req(hubUrl, `/api/hub/pair/${'2348033334444'}`, { headers: { 'x-pair-token': pairP.json.pairToken } }); hubCookieP = claim.cookie; }
         sockP.ev.emit('messages.upsert', {
             messages: [{
                 key: { id: 'DM_P_1', remoteJid: '2348090002002@s.whatsapp.net', fromMe: false },
@@ -275,10 +277,10 @@ test('End-to-End Hub <-> Workers: Heartbeat registration, Proxy Mode, Direct Mod
         // Verify ES module sub-imports inherit the exact ?v= version stamp so mobile browsers never run stale JS modules!
         const vMatch = proxiedChatPage.text.match(/\/webchat-assets\/js\/app\.js\?v=([a-z0-9_-]+)/i);
         assert.ok(vMatch, '/chat stamps ?v= version on app.js');
-        const stampedAppJs = await req(hubUrl, `/webchat-assets/js/app.js?v=${vMatch[1]}`);
+        const stampedAppJs = await req(hubUrl, `/webchat-assets/js/app.js?v=${vMatch[1]}`, { cookie: hubCookieP });
         assert.equal(stampedAppJs.status, 200);
         assert.ok(stampedAppJs.text.includes(`./composer.js?v=${vMatch[1]}`), 'app.js rewrites relative ES module sub-imports with active ?v=');
-        const stampedComposerJs = await req(hubUrl, `/webchat-assets/js/composer.js?v=${vMatch[1]}`);
+        const stampedComposerJs = await req(hubUrl, `/webchat-assets/js/composer.js?v=${vMatch[1]}`, { cookie: hubCookieP });
         assert.equal(stampedComposerJs.status, 200);
         assert.ok(stampedComposerJs.text.includes(`./modals.js?v=${vMatch[1]}`), 'composer.js rewrites relative ES module sub-imports with active ?v=');
 
@@ -626,7 +628,7 @@ test('Fleet Smart Auto-Update: returns "Update not available" without restarting
     }
 });
 
-test('Multi-Account Switcher: add second WhatsApp login, switch without password, reject unauthenticated phone & remove account', async () => {
+test('Multi-Account Switcher: add second WhatsApp login, switch requires password, reject unauthenticated phone & remove account', async () => {
     const hub = await startHubServer({
         port: 0,
         silent: true,
@@ -660,8 +662,10 @@ test('Multi-Account Switcher: add second WhatsApp login, switch without password
         assert.ok(list1.json.accounts.some((a) => a.phone === phoneA && !a.active));
         assert.ok(list1.json.accounts.some((a) => a.phone === phoneB && a.active));
 
-        // 3. Switch back to Account A without password -> succeeds
-        const swA = await req(hubUrl, '/api/hub/accounts/switch', { method: 'POST', cookie: jar, body: { phone: phoneA } });
+        // 3. Switch back to Account A: no password -> 401, with password -> succeeds
+        const swNoPw = await req(hubUrl, '/api/hub/accounts/switch', { method: 'POST', cookie: jar, body: { phone: phoneA } });
+        assert.equal(swNoPw.status, 401);
+        const swA = await req(hubUrl, '/api/hub/accounts/switch', { method: 'POST', cookie: jar, body: { phone: phoneA, password: 'pass-alpha' } });
         assert.equal(swA.status, 200);
         assert.equal(swA.json.phone, phoneA);
         jar = swA.cookie;
@@ -744,12 +748,13 @@ test('June Meta AI via Render Hub Proxy: Canonical threads, live SSE streaming &
             body: { phone, password: 'hub-metaai-user' },
         });
         assert.equal(pair.status, 200);
-        const cookie = pair.cookie;
+        let cookie = ''; // claimed after WhatsApp confirms pairing
 
         const sock = mockW.sockets.get(phone);
         sock.user = { id: `${phone}:2@s.whatsapp.net`, name: 'Hub AI User' };
         sock.authState.creds.registered = true;
         sock.ev.emit('connection.update', { connection: 'open' });
+        { const claim = await req(hubUrl, `/api/hub/pair/${phone}`, { headers: { 'x-pair-token': pair.json.pairToken } }); cookie = claim.cookie; }
         await new Promise((r) => setTimeout(r, 40));
 
         // Verify /chat & ?v= stamped metaAi.js sub-imports via Hub
@@ -758,9 +763,9 @@ test('June Meta AI via Render Hub Proxy: Canonical threads, live SSE streaming &
         assert.ok(chatPage.text.includes('id="meta-ai-view"'));
         const vMatch = chatPage.text.match(/\/webchat-assets\/js\/app\.js\?v=([a-z0-9_-]+)/i);
         assert.ok(vMatch);
-        const appJs = await req(hubUrl, `/webchat-assets/js/app.js?v=${vMatch[1]}`);
+        const appJs = await req(hubUrl, `/webchat-assets/js/app.js?v=${vMatch[1]}`, { cookie });
         assert.ok(appJs.text.includes(`./metaAi.js?v=${vMatch[1]}`), 'Hub stamps ?v= onto metaAi.js sub-import');
-        const metaAiJs = await req(hubUrl, `/webchat-assets/js/metaAi.js?v=${vMatch[1]}`);
+        const metaAiJs = await req(hubUrl, `/webchat-assets/js/metaAi.js?v=${vMatch[1]}`, { cookie });
         assert.equal(metaAiJs.status, 200);
         assert.ok(metaAiJs.text.includes(`./api.js?v=${vMatch[1]}`), 'Hub stamps ?v= inside metaAi.js imports');
 
@@ -849,12 +854,13 @@ test('6) Hub -> Worker Authenticated /ws/call WebSocket Tunnel & voip.js Asset S
             body: { phone, password: 'hub-voip-user' },
         });
         assert.equal(pair.status, 200);
-        const cookie = pair.cookie;
+        let cookie = ''; // claimed after WhatsApp confirms pairing
 
         const sock = mockW.sockets.get(phone);
         sock.user = { id: `${phone}:1@s.whatsapp.net`, name: 'Hub VoIP User' };
         sock.authState.creds.registered = true;
         sock.ev.emit('connection.update', { connection: 'open' });
+        { const claim = await req(hubUrl, `/api/hub/pair/${phone}`, { headers: { 'x-pair-token': pair.json.pairToken } }); cookie = claim.cookie; }
         await new Promise((r) => setTimeout(r, 50));
 
         // 1) Hub serves /chat with VoIP popup, clean header (no #head-search), Updates dot, monochrome badge & stamps ?v= onto voip.js
@@ -867,9 +873,9 @@ test('6) Hub -> Worker Authenticated /ws/call WebSocket Tunnel & voip.js Asset S
         assert.equal(badgeRes.status, 200, 'Hub serves /badge-96.png monochrome notification badge');
         const vMatch = chatPage.text.match(/\/webchat-assets\/js\/app\.js\?v=([a-z0-9_-]+)/i);
         assert.ok(vMatch);
-        const appJs = await req(hubUrl, `/webchat-assets/js/app.js?v=${vMatch[1]}`);
+        const appJs = await req(hubUrl, `/webchat-assets/js/app.js?v=${vMatch[1]}`, { cookie });
         assert.ok(appJs.text.includes(`./voip.js?v=${vMatch[1]}`), 'Hub stamps ?v= onto voip.js import');
-        const voipJs = await req(hubUrl, `/webchat-assets/js/voip.js?v=${vMatch[1]}`);
+        const voipJs = await req(hubUrl, `/webchat-assets/js/voip.js?v=${vMatch[1]}`, { cookie });
         assert.equal(voipJs.status, 200);
 
         // 2) Unauthenticated /ws/call on Hub rejected with 401

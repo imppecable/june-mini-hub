@@ -39,7 +39,15 @@ async function createHubApp(overrides = {}) {
     });
 
     // Serve static June Web CSS/JS directly from Render (fast CDN edge, zero VPS hops!).
+    // Chat shell/JS/CSS require a signed-in password session; only icons,
+    // manifest and the service worker are public (login/PWA install).
     if (fs.existsSync(WEBCHAT_ASSETS_DIR)) {
+        app.use('/webchat-assets', (req, res, next) => {
+            if (/\.(png|ico|svg|webmanifest)$/i.test(req.path) || req.path === '/sw.js') return next();
+            if (auth.readUserCookie(req)) return next();
+            if (/\.html$/i.test(req.path)) return res.redirect('/login');
+            return res.status(401).json({ ok: false, error: 'unauthorized' });
+        });
         // Stamp relative ES module sub-imports (`from './composer.js'`) with the active `?v=`
         // version token so mobile browsers NEVER mix new HTML with cached old JS sub-modules.
         app.get('/webchat-assets/js/:file', (req, res, next) => {
@@ -142,7 +150,7 @@ async function createHubApp(overrides = {}) {
     // ─── Automatic Proxy Mode / Direct Mode June Web Dispatcher (/chat & /api/*) ───
     app.use(async (req, res, next) => {
         const isWebChatPath =
-            req.path === '/chat' ||
+            (req.path === '/chat' || req.path === '/chat/') ||
             (req.path.startsWith('/api/') && !req.path.startsWith('/api/hub/') && !req.path.startsWith('/api/admin/'));
         if (!isWebChatPath) return next();
 
@@ -164,14 +172,14 @@ async function createHubApp(overrides = {}) {
 
         // Direct Mode: if browser visits /chat on Render for a worker that has its own HTTPS domain,
         // seamlessly hand off with a 60s signed SSO token!
-        if (req.path === '/chat' && node.directPublicUrl) {
+        if ((req.path === '/chat' || req.path === '/chat/') && node.directPublicUrl) {
             const token = auth.mintDirectSsoToken(userSess.phone);
             return res.redirect(`${node.directPublicUrl}/sso?token=${encodeURIComponent(token)}`);
         }
 
         // Proxy Mode: serve /chat HTML shell directly from Render Hub so favicon, manifest,
         // CSS, and JS always match the Hub deploy instantly with zero VPS round-trip!
-        if (req.method === 'GET' && req.path === '/chat' && fs.existsSync(WEBCHAT_INDEX_PATH)) {
+        if (req.method === 'GET' && (req.path === '/chat' || req.path === '/chat/') && fs.existsSync(WEBCHAT_INDEX_PATH)) {
             return fs.readFile(WEBCHAT_INDEX_PATH, 'utf8', (err, html) => {
                 if (err) {
                     return proxyToWorker(req, res, {
