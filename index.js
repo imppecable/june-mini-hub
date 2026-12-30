@@ -74,18 +74,21 @@ async function createHubApp(overrides = {}) {
             index: false,
             setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache, must-revalidate'),
         }));
+        // Serve the real icon files with their correct MIME types. These used to all
+        // point at logo.jpg as image/jpeg, which browsers reject for /favicon.ico and
+        // which made the tab/shortcut icon fall back to a generic globe.
         const ROOT_ICON_FILES = new Map([
-            ['/favicon.ico', ['logo.jpg', 'image/jpeg']],
-            ['/favicon.svg', ['logo.jpg', 'image/jpeg']],
-            ['/favicon-32x32.png', ['logo.jpg', 'image/jpeg']],
-            ['/apple-touch-icon.png', ['logo.jpg', 'image/jpeg']],
-            ['/icon-192.png', ['logo.jpg', 'image/jpeg']],
-            ['/icon-512.png', ['logo.jpg', 'image/jpeg']],
-            ['/badge-96.png', ['logo.jpg', 'image/jpeg']],
+            ['/favicon.ico', ['favicon.ico', 'image/x-icon']],
+            ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
+            ['/favicon-32x32.png', ['favicon-32x32.png', 'image/png']],
+            ['/apple-touch-icon.png', ['apple-touch-icon.png', 'image/png']],
+            ['/icon-192.png', ['icon-192.png', 'image/png']],
+            ['/icon-512.png', ['icon-512.png', 'image/png']],
+            ['/badge-96.png', ['badge-96.png', 'image/png']],
             ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
         ]);
         for (const [routePath, [fileName, contentType]] of ROOT_ICON_FILES.entries()) {
-            const fullPath = fileName === 'logo.jpg' ? path.join(PUBLIC_DIR, fileName) : path.join(WEBCHAT_ASSETS_DIR, fileName);
+            const fullPath = path.join(WEBCHAT_ASSETS_DIR, fileName);
             if (!fs.existsSync(fullPath)) continue;
             app.get(routePath, (_req, res) => {
                 res.setHeader('Content-Type', contentType);

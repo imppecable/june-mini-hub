@@ -2,7 +2,10 @@
 <script>/* June Mini theme init */try{var __jt=localStorage.getItem('june_web_theme');document.documentElement.dataset.theme=(__jt==='light'||__jt==='dark')?__jt:'dark';}catch(_){document.documentElement.dataset.theme='dark';}</script>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>June Mini Hub — Admin Control Plane</title>
-<link rel="icon" href="/logo.jpg?v=2"><meta name="theme-color" content="#eaf4ff">
+<link rel="icon" type="image/svg+xml" href="/webchat-assets/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/webchat-assets/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/webchat-assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/webchat-assets/apple-touch-icon.png"><meta name="theme-color" content="#eaf4ff">
 <style>
 *{box-sizing:border-box;margin:0}:root{--bg:#eaf4ff;--card:#fff;--text:#0f172a;--sub:#64748b;--line:#dbeafe;--blue:#2563eb;--sky:#0284c7;--red:#dc2626}
 [data-theme="dark"]{--bg:#000;--card:#050a18;--text:#f8fafc;--sub:#9db4d0;--line:#172554;--sky:#38bdf8}
@@ -33,7 +36,17 @@ table{width:100%;min-width:620px;border-collapse:collapse;font-size:.85rem}th,td
 .switch-track{position:absolute;inset:0;background:#cbd5e1;border-radius:999px}.switch-track:after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;background:#fff;border-radius:50%;transition:.2s}
 .switch input:checked+.switch-track{background:var(--blue)}.switch input:checked+.switch-track:after{transform:translateX(20px)}
 .info-banner{display:none;margin-top:12px;padding:12px;border-radius:12px;background:#eff6ff;color:#1e40af;font-size:.85rem}.info-banner.show{display:block}
-.danger-zone{border-color:#fecaca}details summary{cursor:pointer;font-weight:800;color:var(--red)}
+.danger-zone{border-color:#fecaca}details summary{cursor:pointer;font-weight:800;color:var(--text);list-style:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+details summary::-webkit-details-marker{display:none}
+details summary::before{content:'▸';color:var(--sky);font-size:.9rem;transition:transform .15s;display:inline-block}
+details[open] summary::before{transform:rotate(90deg)}
+details .fold-body{margin-top:14px}
+.fold-hint{margin-left:auto;font-size:.68rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--sky);background:#e0f2fe;border-radius:999px;padding:3px 9px}
+.fold-hint.off{color:var(--sub);background:transparent;border:1px solid var(--line)}
+[data-theme="dark"] .fold-hint{background:#0b2545}
+[data-theme="dark"] .fold-hint.off{background:transparent}
+.danger-zone summary{color:var(--red)}
+.danger-zone summary::before{color:var(--red)}
 .credit{text-align:center;color:var(--sub);font-family:monospace;font-size:.78rem;margin-top:16px}
 @media(max-width:760px){.grid{grid-template-columns:1fr 1fr}.cols{grid-template-columns:1fr}.head-actions{width:100%}.head-actions .btn{flex:1}.row .btn{flex:1}}
 
@@ -89,18 +102,24 @@ code{font-family:ui-monospace,monospace;font-size:.8rem}
 <section class="card"><h2>All Active Sessions (<span id="sessCount">0</span>)</h2><div class="table-wrap"><table><thead><tr><th>Phone</th><th>Name</th><th>Node</th><th>Status</th><th>Action</th></tr></thead><tbody id="sessRows"><tr><td colspan="5">No active sessions.</td></tr></tbody></table></div></section>
 
 <div class="cols">
-<section class="card"><h2>⚙️ Global Settings</h2><p>Maintenance blocks new pairing across all nodes.</p>
+<section class="card"><details><summary>⚙️ Global Settings <span class="fold-hint off" id="settingsHint">Maintenance OFF</span></summary>
+<div class="fold-body">
+<p>Maintenance blocks new pairing across all nodes.</p>
 <div class="row"><label><input type="checkbox" id="maintChk"> <strong>Global Maintenance Mode</strong></label></div>
 <div class="row"><button class="btn primary" id="saveMaintBtn">Save Global Setting</button></div>
 <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
 <h2>WhatsApp Channel Link</h2><p>Shows a <strong>Join Channel</strong> button on home/login. Leave empty to hide. Overrides <code>WHATSAPP_CHANNEL_URL</code>.</p>
 <div class="row"><input id="channelUrlInput" type="url" placeholder="https://whatsapp.com/channel/..."></div>
-<div class="row"><button class="btn primary" id="saveChannelBtn">Save Channel Link</button></div><p id="channelSaveMsg"></p></section>
+<div class="row"><button class="btn primary" id="saveChannelBtn">Save Channel Link</button></div><p id="channelSaveMsg"></p>
+</div></details></section>
 
-<section class="card" id="fleetUpdateCard"><h2>🔄 Fleet Auto-Update &amp; Restart</h2><p>Checks every online node via API before pulling — never restarts when no updates are available.</p><p id="autoUpdateMeta"></p>
+<section class="card" id="fleetUpdateCard"><details><summary>🔄 Fleet Auto-Update &amp; Restart <span class="fold-hint" id="fleetHint">Auto-Update ON</span></summary>
+<div class="fold-body">
+<p>Checks every online node via API before pulling — never restarts when no updates are available.</p><p id="autoUpdateMeta"></p>
 <div class="row"><label><span class="switch"><input type="checkbox" id="autoUpdateChk"><span class="switch-track"></span></span> <strong>Auto-Update</strong></label></div>
 <div class="row"><button class="btn" id="checkUpdatesBtn">Check Updates</button><button class="btn primary" id="applyUpdatesBtn">Update &amp; Restart All Nodes</button></div>
-<div id="updateBanner" class="info-banner"></div></section>
+<div id="updateBanner" class="info-banner"></div>
+</div></details></section>
 </div>
 
 <section class="card danger-zone" style="margin-top:12px"><details><summary>⚠️ Danger Zone — Flush Hub Database</summary>
@@ -152,6 +171,16 @@ async function loadStats() {
   $('kDb').textContent = `${(d.dbMode || 'mem').toUpperCase()} · ${h.rssMB || 0} MB`;
   $('maintChk').checked = Boolean(d.maintenance);
   $('autoUpdateChk').checked = Boolean(d.autoUpdate);
+  const sh = $('settingsHint');
+  if (sh) {
+    sh.textContent = d.maintenance ? 'Maintenance ON' : 'Maintenance OFF';
+    sh.classList.toggle('off', !d.maintenance);
+  }
+  const fh = $('fleetHint');
+  if (fh) {
+    fh.textContent = d.autoUpdate ? 'Auto-Update ON' : 'Auto-Update OFF';
+    fh.classList.toggle('off', !d.autoUpdate);
+  }
   const chEl = $('channelUrlInput');
   if (chEl && document.activeElement !== chEl) chEl.value = String(d.whatsappChannelUrl || '');
   const metaEl = $('autoUpdateMeta');
