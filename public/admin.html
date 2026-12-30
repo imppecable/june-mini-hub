@@ -54,6 +54,20 @@ code{font-family:ui-monospace,monospace;font-size:.8rem}
 [data-theme="dark"] .info-banner.warn{background:#3a2500;color:#fbbf24}
 [data-theme="dark"] .info-banner.error{background:#3b0a0a;color:#f87171}
 [data-theme="dark"] .info-banner.ok{background:#052e16;color:#4ade80}
+
+.modal-backdrop{position:fixed;inset:0;background:rgba(2,6,23,.6);display:flex;align-items:flex-end;justify-content:center;padding:12px;z-index:100}
+.modal-backdrop[hidden]{display:none}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;width:100%;max-width:430px;box-shadow:0 24px 70px rgba(2,6,23,.45);animation:askIn .18s ease-out}
+@keyframes askIn{from{transform:translateY(14px);opacity:0}to{transform:none;opacity:1}}
+.modal h3{font-size:1.05rem;margin-bottom:8px}
+.modal p{margin-bottom:14px}
+.modal input{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);font-size:.95rem;font-weight:700;letter-spacing:.2em;text-transform:uppercase;text-align:center}
+.modal input[hidden]{display:none}
+.modal-actions{display:flex;gap:8px;margin-top:16px}
+.modal-actions .btn{flex:1;padding:12px 14px}
+.btn.confirm-danger{background:var(--red);color:#fff;border-color:var(--red)}
+.btn.confirm-danger[disabled]{opacity:.4;cursor:not-allowed}
+@media(min-width:640px){.modal-backdrop{align-items:center}}
 </style></head><body><div class="wrap">
 <header class="top"><a href="/"><img src="/logo.jpg?v=2" alt="June Mini"></a><span>June Mini</span><b>Official</b><button class="theme-toggle" type="button">🌙 Black theme</button></header>
 
@@ -93,6 +107,19 @@ code{font-family:ui-monospace,monospace;font-size:.8rem}
 <p style="margin-top:10px">Clears hub MongoDB records. Registered users are dashboard logins (<span id="flushUserCount">--</span> now); nodes re-register on next heartbeat (~30s). <b>Bots on the VPS are not touched.</b></p>
 <div class="row"><button class="btn danger-btn" id="flushUsersBtn">Delete all registered users</button><button class="btn danger-btn" id="flushNodesBtn">Remove node records</button><button class="btn danger-btn" id="flushAllBtn">Flush everything</button></div>
 <p id="flushMsg"></p></details></section>
+
+<div class="modal-backdrop" id="askBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="askTitle">
+    <h3 id="askTitle">Confirm</h3>
+    <p id="askBody"></p>
+    <input id="askInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" hidden>
+    <div class="modal-actions">
+      <button class="btn" id="askCancel" type="button">Cancel</button>
+      <button class="btn confirm-danger" id="askOk" type="button">Confirm</button>
+    </div>
+    <div class="err" id="askErr"></div>
+  </div>
+</div>
 </main>
 </div>
 <script>
@@ -170,7 +197,12 @@ async function loadStats() {
     });
     nt.querySelectorAll('[data-rmnode]').forEach((b) => {
       b.addEventListener('click', async () => {
-        if (!confirm(`Remove node ${b.dataset.rmnode} from registry?`)) return;
+        const goNode = await askConfirm({
+          title: 'Remove node?',
+          body: `"${b.dataset.rmnode}" will be dropped from the hub registry. It re-registers itself on its next heartbeat.`,
+          okLabel: 'Remove node',
+        });
+        if (!goNode) return;
         await fetch(`/api/admin/nodes/${encodeURIComponent(b.dataset.rmnode)}`, { method: 'DELETE' });
         loadStats();
       });
@@ -197,7 +229,12 @@ async function loadStats() {
     }
     st.querySelectorAll('[data-delsess]').forEach((b) => {
       b.addEventListener('click', async () => {
-        if (!confirm(`Disconnect and wipe WhatsApp session for ${b.dataset.delsess}?`)) return;
+        const goSess = await askConfirm({
+          title: 'Disconnect this session?',
+          body: `${b.dataset.delsess} will be logged out on the node and its hub user record deleted. The bot stops replying from this number.`,
+          okLabel: 'Disconnect',
+        });
+        if (!goSess) return;
         await fetch(`/api/admin/sessions/${encodeURIComponent(b.dataset.delsess)}?wipeUser=1`, { method: 'DELETE' });
         loadStats();
       });
@@ -369,12 +406,62 @@ $('autoUpdateChk').addEventListener('change', async () => {
   }
 });
 
+let askRequired = '';
+let askSettle = null;
+function askConfirm({ title, body, okLabel = 'Confirm', requireText = '' }) {
+  return new Promise((resolve) => {
+    askSettle = resolve;
+    askRequired = requireText;
+    $('askTitle').textContent = title;
+    $('askBody').textContent = body;
+    $('askErr').textContent = '';
+    const inp = $('askInput');
+    const ok = $('askOk');
+    ok.textContent = okLabel;
+    if (requireText) {
+      inp.hidden = false;
+      inp.value = '';
+      inp.placeholder = requireText;
+      ok.disabled = true;
+      setTimeout(() => inp.focus(), 60);
+    } else {
+      inp.hidden = true;
+      ok.disabled = false;
+    }
+    $('askBackdrop').hidden = false;
+  });
+}
+function closeAsk(result) {
+  $('askBackdrop').hidden = true;
+  const settle = askSettle;
+  askSettle = null;
+  askRequired = '';
+  if (settle) settle(result);
+}
+$('askInput').addEventListener('input', () => {
+  $('askOk').disabled = !askRequired || $('askInput').value.trim().toUpperCase() !== askRequired.toUpperCase();
+});
+$('askInput').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !$('askOk').disabled) { ev.preventDefault(); closeAsk(true); }
+  if (ev.key === 'Escape') { ev.preventDefault(); closeAsk(false); }
+});
+$('askOk').addEventListener('click', () => closeAsk(true));
+$('askCancel').addEventListener('click', () => closeAsk(false));
+$('askBackdrop').addEventListener('click', (ev) => { if (ev.target === $('askBackdrop')) closeAsk(false); });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && !$('askBackdrop').hidden) closeAsk(false);
+});
+
 async function flushHub(scope) {
-  const typed = prompt('This deletes hub records permanently. Type FLUSH to confirm:');
-  if (typed !== 'FLUSH') {
-    if (typed !== null) $('flushMsg').textContent = 'Cancelled — confirmation did not match.';
-    return;
-  }
+  const copy = {
+    users: { title: 'Delete all registered users?', body: 'Every dashboard login is removed from the hub database. People will have to pair again. Bots on the VPS are not touched.', ok: 'Delete users' },
+    nodes: { title: 'Remove node records?', body: 'Worker records are dropped from the hub. Each node re-registers itself on its next heartbeat, about 30 seconds.', ok: 'Remove records' },
+    all: { title: 'Flush the hub database?', body: 'Deletes every registered user AND every node record. This cannot be undone and bots on the VPS are not touched.', ok: 'Flush everything' },
+  }[scope] || { title: 'Confirm', body: '', ok: 'Confirm' };
+
+  const proceed = await askConfirm({ title: copy.title, body: copy.body, okLabel: copy.ok, requireText: 'FLUSH' });
+  if (!proceed) { $('flushMsg').textContent = 'Cancelled — nothing was deleted.'; return; }
+
   const r = await fetch('/api/admin/flush', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
