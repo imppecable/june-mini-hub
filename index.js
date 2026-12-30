@@ -252,7 +252,7 @@ async function startHubServer(overrides = {}) {
         console.log(`   • June Web Login:  http://localhost:${port}/login`);
         console.log(`   • Admin Dashboard: http://localhost:${port}/admin`);
         if (ctx.config.generatedAdminPassword) {
-            console.log(`   • Generated ADMIN_PASSWORD: ${ctx.config.adminPassword} (set ADMIN_PASSWORD in Render env!)\n`);
+            console.log('   • ADMIN_PASSWORD not set in env — admin login is locked until you set ADMIN_PASSWORD (value not printed for security).');
         } else {
             console.log('   • Admin auth:      loaded from ADMIN_PASSWORD\n');
         }

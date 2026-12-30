@@ -2,7 +2,7 @@
 
 const crypto = require('crypto');
 const { MongoClient } = require('mongodb');
-const { normalizePhone, isValidPhone, hashPassword, verifyPasswordHash } = require('./auth');
+const { normalizePhone, isValidPhone, hashPassword, verifyPasswordHash, validatePasswordStrength, needsPasswordRehash, verifyDummyPassword } = require('./auth');
 
 // Persistent MongoDB Atlas store for users, worker nodes & hub settings.
 // Falls back cleanly to an identical in-memory store when MONGODB_URI is empty (for local dev & tests).
@@ -83,12 +83,12 @@ async function createHubDb(config, { log = console.log } = {}) {
         let passwordSalt = existing?.passwordSalt || '';
         let generatedPassword = null;
 
-        if (password && String(password).trim().length >= 4) {
+        if (password && !validatePasswordStrength(String(password).trim(), phone)) {
             const h = hashPassword(String(password).trim());
             passwordHash = h.hash;
             passwordSalt = h.salt;
         } else if (!passwordHash) {
-            generatedPassword = crypto.randomBytes(5).toString('hex');
+            generatedPassword = crypto.randomBytes(9).toString('base64url');
             const h = hashPassword(generatedPassword);
             passwordHash = h.hash;
             passwordSalt = h.salt;
@@ -118,8 +118,13 @@ async function createHubDb(config, { log = console.log } = {}) {
 
     async function verifyUserLogin(rawPhone, password) {
         const user = await getUser(rawPhone);
-        if (!user) return null;
+        if (!user) { verifyDummyPassword(password); return null; }
         if (!verifyPasswordHash(password, user.passwordSalt, user.passwordHash)) return null;
+        if (needsPasswordRehash(user.passwordHash)) {
+            const h = hashPassword(String(password));
+            user.passwordHash = h.hash; user.passwordSalt = h.salt;
+            if (mongoDb) await mongoDb.collection('users').updateOne({ phone: user.phone }, { $set: { passwordHash: h.hash, passwordSalt: h.salt } });
+        }
         const now = Date.now();
         if (mongoDb) {
             await mongoDb.collection('users').updateOne({ phone: user.phone }, { $set: { lastLoginAt: now } });

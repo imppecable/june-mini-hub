@@ -20,7 +20,7 @@ function createConfig(overrides = {}) {
     let adminPassword = overrides.adminPassword || process.env.ADMIN_PASSWORD || '';
     let generatedAdminPassword = false;
     if (!adminPassword) {
-        adminPassword = crypto.randomBytes(8).toString('hex');
+        adminPassword = crypto.randomBytes(16).toString('hex');
         generatedAdminPassword = true;
     }
 
@@ -43,8 +43,8 @@ function createConfig(overrides = {}) {
         pairRateIpWindowMs: (overrides.pairRateIpWindowSec ?? numEnv('PAIR_RATE_IP_WINDOW_SEC', 600, 10)) * 1000,
         pairRatePhoneMax: overrides.pairRatePhoneMax ?? numEnv('PAIR_RATE_PHONE_MAX', 3, 1),
         pairRatePhoneWindowMs: (overrides.pairRatePhoneWindowSec ?? numEnv('PAIR_RATE_PHONE_WINDOW_SEC', 600, 10)) * 1000,
-        loginRateIpMax: overrides.loginRateIpMax ?? numEnv('LOGIN_RATE_IP_MAX', 15, 1),
-        loginRateIpWindowMs: (overrides.loginRateIpWindowSec ?? numEnv('LOGIN_RATE_IP_WINDOW_SEC', 300, 10)) * 1000,
+        loginRateIpMax: overrides.loginRateIpMax ?? numEnv('LOGIN_RATE_IP_MAX', 10, 1),
+        loginRateIpWindowMs: (overrides.loginRateIpWindowSec ?? numEnv('LOGIN_RATE_IP_WINDOW_SEC', 900, 10)) * 1000,
 
         nodeStaleMs: (overrides.nodeStaleSec ?? numEnv('NODE_STALE_SEC', 95, 10)) * 1000,
         autoUpdateIntervalMs: (overrides.autoUpdateIntervalSec ?? numEnv('AUTO_UPDATE_INTERVAL_SEC', 60, 15)) * 1000,

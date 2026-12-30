@@ -12,6 +12,7 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
     const pairIpLimiter = createRateLimiter({ max: config.pairRateIpMax, windowMs: config.pairRateIpWindowMs });
     const pairPhoneLimiter = createRateLimiter({ max: config.pairRatePhoneMax, windowMs: config.pairRatePhoneWindowMs });
     const loginIpLimiter = createRateLimiter({ max: config.loginRateIpMax, windowMs: config.loginRateIpWindowMs });
+    const loginAccountLimiter = createRateLimiter({ max: 8, windowMs: 15 * 60 * 1000 });
 
     // Short-lived in-memory map for in-progress QR pairings: qrId -> { nodeId, internalUrl, directPublicUrl, password, createdAt }
     const pendingQr = new Map();
@@ -95,12 +96,8 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
             }
 
             const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
-            if (password && password.length < 4) {
-                return res.status(400).json({
-                    ok: false,
-                    error: 'June Web password must be at least 4 characters (or leave blank to auto-generate).',
-                });
-            }
+            const pwdErr = password ? auth.validatePasswordStrength(password, phone) : null;
+            if (pwdErr) return res.status(400).json({ ok: false, error: pwdErr });
 
             const phoneHit = pairPhoneLimiter.check(phone);
             if (!phoneHit.allowed) {
@@ -209,9 +206,8 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
                 });
             }
             const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
-            if (password && password.length < 4) {
-                return res.status(400).json({ ok: false, error: 'June Web password must be at least 4 characters.' });
-            }
+            const pwdErr = password ? auth.validatePasswordStrength(password) : null;
+            if (pwdErr) return res.status(400).json({ ok: false, error: pwdErr });
 
             const target = await db.pickBestNode();
             if (!target) {
@@ -302,20 +298,25 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
     // Multi-User June Web Sign-In (verified against MongoDB Atlas)
     router.post('/api/hub/login', json, async (req, res) => {
         try {
-            const ipHit = loginIpLimiter.check(getClientIp(req));
-            if (!ipHit.allowed) {
-                res.setHeader('Retry-After', String(ipHit.retryAfterSec));
-                return res.status(429).json({ ok: false, error: `Too many login attempts. Wait ${ipHit.retryAfterSec}s.` });
-            }
+            const ip = getClientIp(req);
             const phone = normalizePhone(req.body?.phone || req.body?.number);
             const password = typeof req.body?.password === 'string' ? req.body.password : '';
-            if (!isValidPhone(phone) || !password) {
+            if (!isValidPhone(phone) || !password || password.length > 128) {
                 return res.status(400).json({ ok: false, error: 'Enter your WhatsApp number and password.' });
+            }
+            const ipHit = loginIpLimiter.peek(ip);
+            const acctHit = loginAccountLimiter.peek(phone);
+            const blocked = !ipHit.allowed ? ipHit : (!acctHit.allowed ? acctHit : null);
+            if (blocked) {
+                res.setHeader('Retry-After', String(blocked.retryAfterSec));
+                return res.status(429).json({ ok: false, error: `Too many failed login attempts. Account locked, wait ${blocked.retryAfterSec}s.` });
             }
             const user = await db.verifyUserLogin(phone, password);
             if (!user) {
+                loginIpLimiter.record(ip); loginAccountLimiter.record(phone);
                 return res.status(401).json({ ok: false, error: 'Invalid WhatsApp number or password.' });
             }
+            loginAccountLimiter.reset(phone);
             auth.issueUserCookie(req, res, phone);
             const node = await db.findNodeForPhone(phone);
             return res.json({
@@ -393,7 +394,7 @@ function createPublicRouter({ config, auth, db, fetchImpl }) {
         try { clearInterval(qrSweep); } catch (_) {}
         pairIpLimiter.destroy();
         pairPhoneLimiter.destroy();
-        loginIpLimiter.destroy();
+        loginIpLimiter.destroy(); loginAccountLimiter.destroy();
     };
 
     return router;

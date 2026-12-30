@@ -8,7 +8,7 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
     const doFetch = fetchImpl || global.fetch;
     const router = express.Router();
     const json = express.json({ limit: '64kb' });
-    const adminLoginLimiter = createRateLimiter({ max: 10, windowMs: 5 * 60 * 1000 });
+    const adminLoginLimiter = createRateLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
     let lastAutoUpdateSummary = null;
     let fleetUpdateBusy = false;
     const bootCheckedNodes = new Set();
@@ -279,13 +279,17 @@ function createAdminRouter({ config, auth, db, fetchImpl, log = console.log }) {
     };
 
     router.post('/api/admin/login', json, (req, res) => {
-        const hit = adminLoginLimiter.check(getClientIp(req));
+        const ip = getClientIp(req);
+        const hit = adminLoginLimiter.peek(ip);
         if (!hit.allowed) {
-            return res.status(429).json({ ok: false, error: `Too many attempts. Retry in ${hit.retryAfterSec}s.` });
+            res.setHeader('Retry-After', String(hit.retryAfterSec));
+            return res.status(429).json({ ok: false, error: `Too many failed attempts. Locked, retry in ${hit.retryAfterSec}s.` });
         }
         if (!auth.verifyAdminPassword(req.body?.password)) {
+            adminLoginLimiter.record(ip);
             return res.status(401).json({ ok: false, error: 'Wrong admin password.' });
         }
+        adminLoginLimiter.reset(ip);
         auth.issueAdminCookie(req, res);
         res.json({ ok: true });
     });
