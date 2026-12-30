@@ -43,7 +43,7 @@ async function createHubApp(overrides = {}) {
     // manifest and the service worker are public (login/PWA install).
     if (fs.existsSync(WEBCHAT_ASSETS_DIR)) {
         app.use('/webchat-assets', (req, res, next) => {
-            if (/\.(png|ico|svg|webmanifest)$/i.test(req.path) || req.path === '/sw.js') return next();
+            if (/\.(png|ico|svg|jpe?g|webmanifest)$/i.test(req.path) || req.path === '/sw.js') return next();
             if (auth.readUserCookie(req)) return next();
             if (/\.html$/i.test(req.path)) return res.redirect('/login');
             return res.status(401).json({ ok: false, error: 'unauthorized' });
@@ -75,17 +75,17 @@ async function createHubApp(overrides = {}) {
             setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache, must-revalidate'),
         }));
         const ROOT_ICON_FILES = new Map([
-            ['/favicon.ico', ['favicon.ico', 'image/x-icon']],
-            ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
-            ['/favicon-32x32.png', ['favicon-32x32.png', 'image/png']],
-            ['/apple-touch-icon.png', ['apple-touch-icon.png', 'image/png']],
-            ['/icon-192.png', ['icon-192.png', 'image/png']],
-            ['/icon-512.png', ['icon-512.png', 'image/png']],
-            ['/badge-96.png', ['badge-96.png', 'image/png']],
+            ['/favicon.ico', ['logo.jpg', 'image/jpeg']],
+            ['/favicon.svg', ['logo.jpg', 'image/jpeg']],
+            ['/favicon-32x32.png', ['logo.jpg', 'image/jpeg']],
+            ['/apple-touch-icon.png', ['logo.jpg', 'image/jpeg']],
+            ['/icon-192.png', ['logo.jpg', 'image/jpeg']],
+            ['/icon-512.png', ['logo.jpg', 'image/jpeg']],
+            ['/badge-96.png', ['logo.jpg', 'image/jpeg']],
             ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
         ]);
         for (const [routePath, [fileName, contentType]] of ROOT_ICON_FILES.entries()) {
-            const fullPath = path.join(WEBCHAT_ASSETS_DIR, fileName);
+            const fullPath = fileName === 'logo.jpg' ? path.join(PUBLIC_DIR, fileName) : path.join(WEBCHAT_ASSETS_DIR, fileName);
             if (!fs.existsSync(fullPath)) continue;
             app.get(routePath, (_req, res) => {
                 res.setHeader('Content-Type', contentType);
@@ -124,7 +124,7 @@ async function createHubApp(overrides = {}) {
         res.setHeader('Cache-Control', 'no-store');
         res.sendFile(path.join(PUBLIC_DIR, file));
     };
-    app.get('/logo.jpg', (req, res) => { res.setHeader('Cache-Control', 'public, max-age=86400'); res.sendFile(path.join(PUBLIC_DIR, 'logo.jpg')); });
+    app.get(['/logo.jpg', '/logo.jpeg', '/favicon.jpg'], (req, res) => { res.setHeader('Content-Type', 'image/jpeg'); res.setHeader('Cache-Control', 'public, max-age=86400'); res.sendFile(path.join(PUBLIC_DIR, 'logo.jpg')); });
     app.get('/', sendHtml('index.html'));
     app.get('/login', sendHtml('login.html'));
     app.get('/admin', sendHtml('admin.html'));
