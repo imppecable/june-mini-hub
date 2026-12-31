@@ -30,6 +30,9 @@ function proxyToWorker(req, res, { targetBaseUrl, tenantPhone, clusterSecret }) 
     const isHttps = target.protocol === 'https:';
     const transport = isHttps ? https : http;
 
+    try { req.socket?.setNoDelay?.(true); } catch (_) {}
+    try { res.socket?.setNoDelay?.(true); } catch (_) {}
+
     const outHeaders = {};
     for (const [k, v] of Object.entries(req.headers || {})) {
         if (HOP_BY_HOP.has(k.toLowerCase()) || v == null) continue;
@@ -57,14 +60,32 @@ function proxyToWorker(req, res, { targetBaseUrl, tenantPhone, clusterSecret }) 
             }
             const isSse = String(upstreamRes.headers['content-type'] || '').includes('text/event-stream');
             if (isSse) {
-                respHeaders['cache-control'] = 'no-cache';
+                respHeaders['cache-control'] = 'no-cache, no-transform';
                 respHeaders['x-accel-buffering'] = 'no';
+                try { upstreamRes.socket?.setNoDelay?.(true); } catch (_) {}
+                try { res.socket?.setNoDelay?.(true); } catch (_) {}
             }
             res.writeHead(upstreamRes.statusCode || 502, respHeaders);
             if (isSse && typeof res.flushHeaders === 'function') res.flushHeaders();
-            upstreamRes.pipe(res);
+            if (isSse) {
+                // Flush every SSE chunk immediately without stream pipe buffering delay.
+                upstreamRes.on('data', (chunk) => {
+                    if (res.writableEnded || res.destroyed) return;
+                    res.write(chunk);
+                    if (typeof res.flush === 'function') res.flush();
+                });
+                upstreamRes.on('end', () => {
+                    if (!res.writableEnded) res.end();
+                });
+                upstreamRes.on('error', () => {
+                    if (!res.writableEnded) res.end();
+                });
+            } else {
+                upstreamRes.pipe(res);
+            }
         }
     );
+    try { upstreamReq.setNoDelay?.(true); } catch (_) {}
 
     upstreamReq.on('error', () => {
         if (!res.headersSent) {
